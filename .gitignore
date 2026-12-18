@@ -1,0 +1,7 @@
+*cache/
+data/
+target/
+proofs/.lake/
+core/*.llbc
+.env
+results/.old/

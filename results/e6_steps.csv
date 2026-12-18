@@ -1,0 +1,8 @@
+design,step,client_duration_ms,server_duration_ms,products,changed_products,qdrant_version
+A,rebuild,10356.730,,44275,36753,1.20.2
+A,write,8410.807,3400.002,44275,36753,1.20.2
+A,add_total,8410.807,3400.002,44275,36753,1.20.2
+B,rebuild,13181.853,,44275,36753,1.20.2
+B,write,9443.506,3742.077,44275,36753,1.20.2
+B,create_index,939.556,921.771,44275,36753,1.20.2
+B,add_total,10383.062,4663.848,44275,36753,1.20.2
