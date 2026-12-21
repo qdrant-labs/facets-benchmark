@@ -1,10 +1,13 @@
 //! E6: can a new attribute be added to a live collection, without rebuilding it?
 use crate::bench::{
-    CHECK_TIMEOUT_SECS, Design, ROUND_TIMEOUT_SECS, panel_counts, send_all, slowest_server_micros,
+    CHECK_TIMEOUT_SECS, DESIGNS, Design, ROUND_TIMEOUT_SECS, panel_counts, send_all,
+    slowest_server_micros,
 };
 use crate::csv::{append_lines, ms};
 use crate::green::wait_until_green;
-use crate::load::{BATCH_SIZE, indexes_a, payload_a, payload_b, upload_points};
+use crate::load::{
+    BATCH_SIZE, indexes_a, indexes_c, payload_a, payload_b, payload_c, upload_points,
+};
 use crate::qdrant::{Qdrant, Result};
 use facets_core::compare::{counts_match, expected_counts};
 use facets_core::naming::field_name;
@@ -12,6 +15,7 @@ use facets_core::new_attribute::{NEW_ATTRIBUTE, add_new_attribute};
 use facets_core::panel::{AttrStats, attribute_stats, distinct_pairs, products_in_page};
 use facets_core::plan::{Scenario, plan_e2};
 use facets_core::requests::page_field;
+use facets_core::shared_fields::{Assignment, shared_value};
 use facets_core::stats::summarize;
 use facets_core::types::{MAX_LEVEL, Product};
 use serde_json::json;
@@ -22,6 +26,7 @@ use std::time::Instant;
 /// E6 has its own collections, so the other experiments keep their data as it is.
 const COLLECTION_A: &str = "facets_e6_a";
 const COLLECTION_B: &str = "facets_e6_b";
+const COLLECTION_C: &str = "facets_e6_c";
 
 const STEPS_HEADER: &str =
     "design,step,client_duration_ms,server_duration_ms,products,changed_products,qdrant_version";
@@ -35,7 +40,7 @@ const INDEX: usize = 1;
 const BEFORE: usize = 2;
 const AFTER: usize = 3;
 
-/// Everything that both designs share.
+/// Everything that the designs share.
 struct Plan<'a> {
     version: String,
     /// The products of the page, as loaded at the start. Their ids are their positions.
@@ -46,6 +51,12 @@ struct Plan<'a> {
     panel: Scenario,
     /// The new attribute alone, as a one-attribute panel. Its counts are the true ones.
     new_attribute: Scenario,
+    /// Design C: the shared fields before the change.
+    assignment: Assignment,
+    /// Design C: the same, with the field of the new attribute.
+    assignment_after: Assignment,
+    /// Design C: true if the new attribute needs a field that does not exist yet.
+    new_field_is_extra: bool,
     repeats: usize,
     recreate: bool,
 }
@@ -60,7 +71,7 @@ struct Sample {
 /// How long each step of adding the attribute took, in microseconds.
 struct AddSteps {
     write: StepTime,
-    /// Only design B has an index to build.
+    /// Design B always builds an index. Design C builds one only if the new attribute needs a new field.
     index: Option<StepTime>,
 }
 
@@ -75,28 +86,63 @@ struct StepTime {
 pub async fn run_e6(
     qdrant: &Qdrant,
     all_products: &[Product],
+    assignment: &Assignment,
     repeats: usize,
     recreate: bool,
     steps_path: &str,
     latency_path: &str,
 ) -> Result<()> {
     let version = qdrant.version().await?;
-    let plan = make_plan(all_products, repeats, recreate, version)?;
+    let plan = make_plan(all_products, assignment, repeats, recreate, version)?;
     println!(
         "page {}: {} products, {} get the new attribute \"{NEW_ATTRIBUTE}\"",
         plan.panel.page.label(),
         plan.products.len(),
         plan.changed.len()
     );
-    for design in [Design::A, Design::B] {
+    println!(
+        "design C: \"{NEW_ATTRIBUTE}\" goes to {}{}",
+        plan.assignment_after.field(NEW_ATTRIBUTE),
+        if plan.new_field_is_extra {
+            ", a new field that needs an index"
+        } else {
+            ", a field that already has an index"
+        }
+    );
+    for design in DESIGNS {
         run_design(qdrant, design, &plan, steps_path, latency_path).await?;
     }
-    println!("collections {COLLECTION_A} and {COLLECTION_B} are left in place.");
+    println!("collections {COLLECTION_A}, {COLLECTION_B} and {COLLECTION_C} are left in place.");
+    Ok(())
+}
+
+/// Shows, without Qdrant, how many changed products already hold values of other names in the
+/// field of the new attribute. `set_payload` would replace those values.
+pub fn print_shared_field_overwrites(
+    all_products: &[Product],
+    assignment: &Assignment,
+) -> Result<()> {
+    let plan = make_plan(all_products, assignment, 1, false, String::new())?;
+    let field = plan.assignment_after.field(NEW_ATTRIBUTE);
+    let mut holding = 0;
+    for (id, _) in &plan.changed {
+        let has_other_value = plan.products[*id].attributes.iter().any(|(name, _)| {
+            assignment.index_of(name).is_some() && assignment.field(name) == field
+        });
+        if has_other_value {
+            holding += 1;
+        }
+    }
+    println!(
+        "E6 design C: \"{NEW_ATTRIBUTE}\" goes to {field}. {holding} of {} changed products already have a value in it",
+        plan.changed.len()
+    );
     Ok(())
 }
 
 fn make_plan<'a>(
     all_products: &'a [Product],
+    assignment: &Assignment,
     repeats: usize,
     recreate: bool,
     version: String,
@@ -137,12 +183,27 @@ fn make_plan<'a>(
         distinct_pairs: distinct_pairs(&stats),
     };
 
+    // Design C: the new attribute may share a field with any name that never appears with it.
+    // Those are the navigational names of the paths of the changed products.
+    let mut changed_products: Vec<&Product> = Vec::new();
+    for (id, _) in &changed {
+        changed_products.push(products[*id]);
+    }
+    let conflicts = assignment.names_in_paths_of(&changed_products);
+    let new_field = assignment.free_field(&conflicts);
+    let new_field_is_extra = new_field == assignment.field_count();
+    let mut assignment_after = assignment.clone();
+    assignment_after.add_name(NEW_ATTRIBUTE, new_field);
+
     Ok(Plan {
         version,
         products,
         changed,
         panel,
         new_attribute,
+        assignment: assignment.clone(),
+        assignment_after,
+        new_field_is_extra,
         repeats,
         recreate,
     })
@@ -160,12 +221,16 @@ async fn run_design(
 
     // 1. Build the collection from scratch. This is the cost of "just rebuild it".
     let start = Instant::now();
-    rebuild(qdrant, design, plan).await?;
+    let rebuild_server_micros = rebuild(qdrant, design, plan).await?;
     let rebuild_micros = start.elapsed().as_micros() as u64;
-    println!("rebuild from scratch: {} ms", ms(rebuild_micros));
+    println!(
+        "rebuild from scratch: {} ms on our clock, {} ms on the server",
+        ms(rebuild_micros),
+        ms(rebuild_server_micros)
+    );
 
     // 2. The panel before the change.
-    let panel_requests = design.requests(&plan.panel, false);
+    let panel_requests = design.requests(&plan.panel, &plan.assignment, false);
     let mut samples =
         time_rounds(qdrant, collection, &panel_requests, plan.repeats, BEFORE).await?;
 
@@ -188,13 +253,13 @@ async fn run_design(
 
     // 5. The new attribute itself: first the counts, then the speed.
     check_new_attribute(qdrant, design, plan).await?;
-    let new_requests = design.requests(&plan.new_attribute, false);
+    let new_requests = design.requests(&plan.new_attribute, &plan.assignment_after, false);
     let new_samples = time_rounds(qdrant, collection, &new_requests, plan.repeats, AFTER).await?;
 
     save(
         design,
         plan,
-        rebuild_micros,
+        (rebuild_micros, rebuild_server_micros),
         &steps,
         &samples,
         &new_samples,
@@ -209,6 +274,7 @@ fn collection_of(design: Design) -> &'static str {
     match design {
         Design::A => COLLECTION_A,
         Design::B => COLLECTION_B,
+        Design::C => COLLECTION_C,
     }
 }
 
@@ -225,7 +291,9 @@ fn indexes_b(panel: &Scenario) -> Vec<String> {
 }
 
 /// Creates the collection with its indexes, uploads the page, and waits for green.
-async fn rebuild(qdrant: &Qdrant, design: Design, plan: &Plan<'_>) -> Result<()> {
+/// Builds the collection again. Returns the time Qdrant says it spent on the index calls and
+/// the uploads, in microseconds. The waits (for green, and between calls) are not in it.
+async fn rebuild(qdrant: &Qdrant, design: Design, plan: &Plan<'_>) -> Result<u64> {
     let name = collection_of(design);
     if qdrant.collection_exists(name).await? {
         if !plan.recreate {
@@ -237,31 +305,44 @@ async fn rebuild(qdrant: &Qdrant, design: Design, plan: &Plan<'_>) -> Result<()>
     let indexes = match design {
         Design::A => indexes_a(),
         Design::B => indexes_b(&plan.panel),
+        Design::C => indexes_c(&plan.assignment),
     };
+    let mut server_micros = 0;
     for field in &indexes {
-        qdrant.create_keyword_index(name, field).await?;
+        server_micros += qdrant.create_keyword_index(name, field).await?;
     }
     let mut entries = Vec::new();
     for (id, product) in plan.products.iter().enumerate() {
         entries.push((id, *product));
     }
-    upload(qdrant, design, &entries).await?;
-    wait_until_green(qdrant, name).await
+    server_micros += upload(qdrant, design, &plan.assignment, &entries).await?;
+    wait_until_green(qdrant, name).await?;
+    Ok(server_micros)
 }
 
 /// Writes the products with the given ids. A point that exists is replaced.
 /// Returns the time Qdrant says it spent, in microseconds.
-async fn upload(qdrant: &Qdrant, design: Design, entries: &[(usize, &Product)]) -> Result<u64> {
-    let payload = match design {
-        Design::A => payload_a,
-        Design::B => payload_b,
-    };
-    upload_points(qdrant, collection_of(design), entries, payload).await
+async fn upload(
+    qdrant: &Qdrant,
+    design: Design,
+    assignment: &Assignment,
+    entries: &[(usize, &Product)],
+) -> Result<u64> {
+    let collection = collection_of(design);
+    match design {
+        Design::A => upload_points(qdrant, collection, entries, &payload_a).await,
+        Design::B => upload_points(qdrant, collection, entries, &payload_b).await,
+        Design::C => {
+            let payload = |product: &Product| payload_c(product, assignment);
+            upload_points(qdrant, collection, entries, &payload).await
+        }
+    }
 }
 
-/// Design B writes only the new field. Points with the same value are set together.
+/// Designs B and C write only the new field. Points with the same value are set together.
+/// The field and the stored text of a value depend on the design.
 /// Returns the time Qdrant says it spent, in microseconds.
-async fn write_new_field(qdrant: &Qdrant, plan: &Plan<'_>) -> Result<u64> {
+async fn write_new_field(qdrant: &Qdrant, design: Design, plan: &Plan<'_>) -> Result<u64> {
     let mut ids_by_value: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (id, product) in &plan.changed {
         for (name, value) in &product.attributes {
@@ -271,18 +352,27 @@ async fn write_new_field(qdrant: &Qdrant, plan: &Plan<'_>) -> Result<u64> {
         }
     }
 
-    let field = field_name(NEW_ATTRIBUTE);
     let mut server_micros = 0;
     for (value, ids) in &ids_by_value {
+        let payload = match design {
+            Design::C => {
+                // No product has another name in this field, so the list holds only this value.
+                let field = plan.assignment_after.field(NEW_ATTRIBUTE);
+                json!({ field: [shared_value(NEW_ATTRIBUTE, value)] })
+            }
+            _ => json!({ field_name(NEW_ATTRIBUTE): value }),
+        };
         for batch in ids.chunks(BATCH_SIZE) {
-            let payload = json!({ field.clone(): value });
-            server_micros += qdrant.set_payload(COLLECTION_B, batch, payload).await?;
+            server_micros += qdrant
+                .set_payload(collection_of(design), batch, payload.clone())
+                .await?;
         }
     }
     Ok(server_micros)
 }
 
 /// The change itself. Design A only writes. Design B writes, then builds an index.
+/// Design C writes, and builds an index only if the new attribute needs a new field.
 async fn add_attribute(
     qdrant: &Qdrant,
     design: Design,
@@ -294,16 +384,16 @@ async fn add_attribute(
     phase.store(WRITE, Ordering::SeqCst);
     let start = Instant::now();
     // Design A must send the whole attribute list of each point again, because a list cannot
-    // be appended to. Design B only sets the new field.
+    // be appended to. Designs B and C only set the new field.
     let server = match design {
         Design::A => {
             let mut entries = Vec::new();
             for (id, product) in &plan.changed {
                 entries.push((*id, product));
             }
-            upload(qdrant, design, &entries).await?
+            upload(qdrant, design, &plan.assignment, &entries).await?
         }
-        Design::B => write_new_field(qdrant, plan).await?,
+        Design::B | Design::C => write_new_field(qdrant, design, plan).await?,
     };
     let write = StepTime {
         client: start.elapsed().as_micros() as u64,
@@ -316,12 +406,16 @@ async fn add_attribute(
     );
 
     phase.store(INDEX, Ordering::SeqCst);
+    let index_field = match design {
+        Design::A => None,
+        Design::B => Some(field_name(NEW_ATTRIBUTE)),
+        Design::C if plan.new_field_is_extra => Some(plan.assignment_after.field(NEW_ATTRIBUTE)),
+        Design::C => None,
+    };
     let mut index = None;
-    if let Design::B = design {
+    if let Some(field) = index_field {
         let start = Instant::now();
-        let server = qdrant
-            .create_keyword_index(name, &field_name(NEW_ATTRIBUTE))
-            .await?;
+        let server = qdrant.create_keyword_index(name, &field).await?;
         let step = StepTime {
             client: start.elapsed().as_micros() as u64,
             server,
@@ -393,7 +487,7 @@ async fn one_round(
 
 /// The exact counts of the new attribute must match the data.
 async fn check_new_attribute(qdrant: &Qdrant, design: Design, plan: &Plan<'_>) -> Result<()> {
-    let requests = design.requests(&plan.new_attribute, true);
+    let requests = design.requests(&plan.new_attribute, &plan.assignment_after, true);
     let answers = send_all(qdrant, collection_of(design), &requests, CHECK_TIMEOUT_SECS).await?;
     let got = panel_counts(design, answers, &plan.new_attribute);
     let expected = expected_counts(&plan.new_attribute.panel);
@@ -412,7 +506,7 @@ async fn check_new_attribute(qdrant: &Qdrant, design: Design, plan: &Plan<'_>) -
 fn save(
     design: Design,
     plan: &Plan<'_>,
-    rebuild_micros: u64,
+    rebuild_micros: (u64, u64),
     steps: &AddSteps,
     panel_samples: &[Sample],
     new_samples: &[Sample],
@@ -431,7 +525,7 @@ fn save(
             ms(client)
         ));
     };
-    add_step("rebuild", rebuild_micros, None);
+    add_step("rebuild", rebuild_micros.0, Some(rebuild_micros.1));
     add_step("write", steps.write.client, Some(steps.write.server));
     let mut total = steps.write;
     if let Some(index) = steps.index {

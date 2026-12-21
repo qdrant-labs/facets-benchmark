@@ -10,6 +10,7 @@ pub mod panel;
 pub mod plan;
 pub mod requests;
 pub mod search_panel;
+pub mod shared_fields;
 pub mod stats;
 pub mod types;
 pub mod wait;

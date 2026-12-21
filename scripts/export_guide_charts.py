@@ -14,15 +14,26 @@ import pandas as pd
 
 TAG = "Tag list"
 FIELDS = "Attribute fields"
-LAYOUT = {"A": TAG, "B": FIELDS}
+SHARED = "Shared fields"
+LAYOUT = {"A": TAG, "B": FIELDS, "C": SHARED}
+SERIES = [TAG, FIELDS, SHARED]
 LEVELS = {"L1": "Largest page", "L2": "Department", "L3": "Small page"}
 WAYS = {
     "count-100": "Count 100",
     "count-500": "Count 500",
     "count-1000": "Count 1000",
-    "own-category": "Own category",
-    "search-then-facets": "Top 10 + facets",
+    "own-category": "Direct",
+    "search-then-facets": "Two-step",
 }
+
+
+def nice_max(value: float) -> float:
+    """The next 1, 2, 5 or 10 times a power of ten above the value."""
+    power = 10 ** (len(str(int(value))) - 1) if value >= 1 else 1
+    for step in (1, 2, 5, 10):
+        if step * power >= value * 1.08:
+            return float(step * power)
+    return float(10 * power)
 
 
 def write(out: Path, name: str, spec: dict, data: pd.DataFrame) -> None:
@@ -48,7 +59,7 @@ def page_size(runs: pd.DataFrame, out: Path) -> None:
         size=("category_size", "first"), ms=("server_latency_ms", "median")
     )
     sizes["metric"] = "Server time of one panel"
-    table = wide(sizes, "metric", "size", "ms", [TAG, FIELDS])
+    table = wide(sizes, "metric", "size", "ms", SERIES)
     table = table.sort_values("size").rename(columns={"size": "products on the page"})
     spec = {
         "title": "Server time of a facet panel by page size",
@@ -60,7 +71,7 @@ def page_size(runs: pd.DataFrame, out: Path) -> None:
         "yLabel": "server time (ms, log scale)",
         "yScale": "log",
         "yDomain": [0.1, 10000],
-        "series": [TAG, FIELDS],
+        "series": SERIES,
         "unit": "ms",
         "subtitle": "lower is better",
         "height": 380,
@@ -70,36 +81,41 @@ def page_size(runs: pd.DataFrame, out: Path) -> None:
 
 
 def approximate_vs_exact(runs: pd.DataFrame, out: Path) -> None:
-    ok = runs[
-        runs.experiment.isin(["E8-approx", "E8-exact"]) & (runs.status == "ok")
-    ].copy()
+    modes = ["E8-approx", "E8-exact"]
+    ok = runs[runs.experiment.isin(modes) & (runs.status == "ok")].copy()
     ok["layout"] = ok.design.map(LAYOUT)
     ok["mode"] = ok.experiment.map({"E8-approx": "Approximate", "E8-exact": "Exact"})
     ok["level"] = ok.category.str[:2].map(LEVELS)
-    medians = ok.groupby(
-        ["layout", "level", "mode"], as_index=False
-    ).server_latency_ms.median()
-    table = medians.pivot_table(
-        index=["layout", "level"], columns="mode", values="server_latency_ms"
+    medians = ok.groupby(["level", "mode", "layout"], as_index=False).server_latency_ms
+    table = medians.median().pivot_table(
+        index=["level", "mode"], columns="layout", values="server_latency_ms"
     )
-    table = table.reindex(columns=["Approximate", "Exact"]).reset_index().round(2)
-    order = {name: i for i, name in enumerate([*LAYOUT.values(), *LEVELS.values()])}
-    table = table.sort_values(["layout", "level"], key=lambda c: c.map(order))
+    table = table.reindex(columns=SERIES).reset_index().round(2)
+    levels = {name: i for i, name in enumerate(LEVELS.values())}
+    table = table.sort_values(
+        ["level", "mode"], key=lambda c: c.map(levels) if c.name == "level" else c
+    )
     spec = {
         "title": "Approximate and exact counts, by page level",
-        "kind": "lines-facet",
-        "facet": "layout",
-        "facetLabel": "{}",
-        "x": "level",
-        "xLabel": "page level",
-        "yLabel": "server time (ms, log scale)",
-        "yScale": "log",
-        "yDomain": [0.1, 10000],
-        "series": ["Approximate", "Exact"],
-        "unit": "ms",
-        "subtitle": "lower is better, the exact count of the tag list on the largest page timed out",
-        "height": 380,
-        "width": 900,
+        "kind": "grouped-columns",
+        "group": "level",
+        "series": "mode",
+        "colors": [0, 1],
+        "valueLabels": True,
+        "width": 1100,
+        "height": 480,
+        "textScale": 1.0,
+        "legendLayout": "auto",
+        "views": [
+            {
+                "label": layout,
+                "subtitle": "server time, lower is better",
+                "y": layout,
+                "yLabel": "milliseconds",
+                "yMax": nice_max(table[layout].max()),
+            }
+            for layout in SERIES
+        ],
     }
     write(out, "approximate-vs-exact", spec, table)
 
@@ -117,7 +133,7 @@ def shoppers(load: pd.DataFrame, out: Path) -> None:
         part = load[["layout", "shoppers", column]].rename(columns={column: "value"})
         part["metric"] = label
         parts.append(part)
-    table = wide(pd.concat(parts), "metric", "shoppers", "value", [TAG, FIELDS])
+    table = wide(pd.concat(parts), "metric", "shoppers", "value", SERIES)
     order = {name: i for i, name in enumerate(metrics)}
     table = table.sort_values(
         ["metric", "shoppers"], key=lambda c: c.map(order) if c.name == "metric" else c
@@ -133,10 +149,10 @@ def shoppers(load: pd.DataFrame, out: Path) -> None:
         "yScale": "log",
         "yDomains": {
             "Panels per second": [0.5, 500],
-            "Wait of the slowest 5% (ms)": [100, 100000],
+            "Wait of the slowest 5% (ms)": [10, 100000],
             "CPU per panel (ms)": [10, 1000],
         },
-        "series": [TAG, FIELDS],
+        "series": SERIES,
         "unit": "",
         "height": 380,
         "width": 1000,
@@ -147,9 +163,9 @@ def shoppers(load: pd.DataFrame, out: Path) -> None:
 def new_attribute_steps(steps: pd.DataFrame, out: Path) -> None:
     rows = []
     for design, layout in LAYOUT.items():
-        got = steps[steps.design == design].set_index("step").client_duration_ms
+        got = steps[steps.design == design].set_index("step").server_duration_ms
         for step, label in [
-            ("rebuild", "Rebuild all tags"),
+            ("rebuild", "Rebuild the collection"),
             ("write", "Write the new data"),
             ("create_index", "Create the index"),
         ]:
@@ -162,14 +178,14 @@ def new_attribute_steps(steps: pd.DataFrame, out: Path) -> None:
             )
     spec = {
         "title": "Adding one attribute to a page of 44,000 products",
-        "subtitle": "client time of each step, lower is better",
+        "subtitle": "server time of each step, lower is better",
         "kind": "grouped-columns",
         "group": "step",
         "series": "layout",
         "y": "seconds",
         "yLabel": "seconds",
-        "yMax": 16,
-        "colors": [0, 1],
+        "yMax": 30,
+        "colors": [0, 1, 2],
         "width": 980,
         "height": 480,
         "textScale": 1.4,
@@ -192,7 +208,7 @@ def panel_during_change(latency: pd.DataFrame, out: Path) -> None:
         "metric",
         "phase",
         "server_latency_ms",
-        [TAG, FIELDS],
+        SERIES,
     )
     order = {"Before": 0, "During the write": 1, "After": 2}
     table = table.sort_values("phase", key=lambda c: c.map(order))
@@ -206,7 +222,7 @@ def panel_during_change(latency: pd.DataFrame, out: Path) -> None:
         "yLabel": "server time (ms, log scale)",
         "yScale": "log",
         "yDomain": [1, 1000],
-        "series": [TAG, FIELDS],
+        "series": SERIES,
         "unit": "ms",
         "subtitle": "lower is better",
         "height": 380,
@@ -226,7 +242,7 @@ def index_cost(cost: pd.DataFrame, out: Path) -> None:
         part = cost[["layout", "indexes", metric]].rename(columns={metric: "value"})
         part["metric"] = metric
         parts.append(part)
-    table = wide(pd.concat(parts), "metric", "indexes", "value", [TAG, FIELDS])
+    table = wide(pd.concat(parts), "metric", "indexes", "value", SERIES)
     order = {"Memory added (GB)": 0, "Build time (minutes)": 1}
     table = table.sort_values(
         ["metric", "indexes"], key=lambda c: c.map(order) if c.name == "metric" else c
@@ -250,9 +266,9 @@ def index_cost(cost: pd.DataFrame, out: Path) -> None:
             "Memory added (GB)": [0, 5, 10, 15, 20, 25],
             "Build time (minutes)": [0, 20, 40, 60, 80],
         },
-        "series": [TAG, FIELDS],
+        "series": SERIES,
         "unit": "",
-        "subtitle": "the tag list needs one index, the attribute fields need one each",
+        "subtitle": "one index for the tag list, one for each attribute, one for each shared field",
         "height": 380,
         "width": 900,
     }
@@ -288,9 +304,9 @@ def search_page_time(summary: pd.DataFrame, out: Path) -> None:
         "yLabel": "milliseconds",
         "yMax": 140,
         "colors": [0, 1],
-        "width": 1100,
+        "width": 900,
         "height": 480,
-        "textScale": 1.0,
+        "textScale": 1.5,
         "legendLayout": "auto",
     }
     write(out, "search-page-time", spec, pd.DataFrame(rows))
@@ -322,9 +338,9 @@ def search_page_accuracy(summary: pd.DataFrame, out: Path) -> None:
         "group": "way",
         "series": "statistic",
         "colors": [0, 1],
-        "width": 1100,
+        "width": 900,
         "height": 480,
-        "textScale": 1.0,
+        "textScale": 1.5,
         "legendLayout": "auto",
         "views": [
             {

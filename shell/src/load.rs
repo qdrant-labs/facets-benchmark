@@ -3,12 +3,15 @@ use crate::qdrant::{Qdrant, Result};
 use facets_core::naming::{attr_tag, field_name};
 use facets_core::plan::{Scenario, indexed_attribute_names};
 use facets_core::requests::{ATTRS_FIELD, page_field};
+use facets_core::shared_fields::{Assignment, shared_value};
 use facets_core::types::{MAX_LEVEL, Product};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
-/// Both collections serve E1, E2 and E3. The "e1" is only the name they were first made with.
+/// All three collections serve E1, E2 and E3. The "e1" is only the name they were first made with.
 pub const COLLECTION_A: &str = "facets_e1_a";
 pub const COLLECTION_B: &str = "facets_e1_b";
+pub const COLLECTION_C: &str = "facets_e1_c";
 pub const BATCH_SIZE: usize = 1_000;
 /// Qdrant Cloud allows 100 payload indexes per collection by default.
 const MAX_INDEXES: usize = 100;
@@ -37,32 +40,55 @@ fn indexes_b(scenarios: &[Scenario]) -> Result<Vec<String>> {
     Ok(fields)
 }
 
-/// Builds both collections from the products.
+/// The fields design C indexes: every shared field, and the category levels.
+/// The set is fixed when the collection is built, so no attribute needs an index of its own.
+pub fn indexes_c(assignment: &Assignment) -> Vec<String> {
+    let mut fields = assignment.fields();
+    for level in 1..=MAX_LEVEL {
+        fields.push(page_field(level));
+    }
+    fields
+}
+
+/// Builds the three collections from the products.
 pub async fn load(
     qdrant: &Qdrant,
     products: &[Product],
     scenarios: &[Scenario],
+    assignment: &Assignment,
     recreate: bool,
 ) -> Result<()> {
     let b_indexes = indexes_b(scenarios)?;
+    let c_indexes = indexes_c(assignment);
     prepare(qdrant, COLLECTION_A, &indexes_a(), recreate).await?;
     prepare(qdrant, COLLECTION_B, &b_indexes, recreate).await?;
-    upload(qdrant, products).await?;
+    prepare(qdrant, COLLECTION_C, &c_indexes, recreate).await?;
+    upload(qdrant, products, assignment).await?;
     wait_until_green(qdrant, COLLECTION_A).await?;
-    wait_until_green(qdrant, COLLECTION_B).await
+    wait_until_green(qdrant, COLLECTION_B).await?;
+    wait_until_green(qdrant, COLLECTION_C).await
 }
 
-/// Adds the indexes design B is missing, without reloading any data.
-pub async fn add_missing_indexes(qdrant: &Qdrant, scenarios: &[Scenario]) -> Result<()> {
-    wait_until_green(qdrant, COLLECTION_B).await?;
-    let existing = qdrant.indexed_fields(COLLECTION_B).await?;
-    for field in indexes_b(scenarios)? {
-        if !existing.contains(&field) {
-            println!("creating index on {field}");
-            qdrant.create_keyword_index(COLLECTION_B, &field).await?;
+/// Adds the indexes designs B and C are missing, without reloading any data.
+pub async fn add_missing_indexes(
+    qdrant: &Qdrant,
+    scenarios: &[Scenario],
+    assignment: &Assignment,
+) -> Result<()> {
+    add_missing(qdrant, COLLECTION_B, &indexes_b(scenarios)?).await?;
+    add_missing(qdrant, COLLECTION_C, &indexes_c(assignment)).await
+}
+
+async fn add_missing(qdrant: &Qdrant, collection: &str, wanted: &[String]) -> Result<()> {
+    wait_until_green(qdrant, collection).await?;
+    let existing = qdrant.indexed_fields(collection).await?;
+    for field in wanted {
+        if !existing.contains(field) {
+            println!("creating index on {field} in {collection}");
+            qdrant.create_keyword_index(collection, field).await?;
         }
     }
-    wait_until_green(qdrant, COLLECTION_B).await
+    wait_until_green(qdrant, collection).await
 }
 
 /// Creates the collection and its indexes. Indexes come first, so uploads fill them directly.
@@ -80,14 +106,18 @@ async fn prepare(qdrant: &Qdrant, name: &str, indexes: &[String], recreate: bool
     Ok(())
 }
 
-async fn upload(qdrant: &Qdrant, products: &[Product]) -> Result<()> {
+async fn upload(qdrant: &Qdrant, products: &[Product], assignment: &Assignment) -> Result<()> {
     for (batch_number, batch) in products.chunks(BATCH_SIZE).enumerate() {
         let first_id = batch_number * BATCH_SIZE;
         qdrant
-            .upsert(COLLECTION_A, points(batch, first_id, payload_a))
+            .upsert(COLLECTION_A, points(batch, first_id, &payload_a))
             .await?;
         qdrant
-            .upsert(COLLECTION_B, points(batch, first_id, payload_b))
+            .upsert(COLLECTION_B, points(batch, first_id, &payload_b))
+            .await?;
+        let payload = |product: &Product| payload_c(product, assignment);
+        qdrant
+            .upsert(COLLECTION_C, points(batch, first_id, &payload))
             .await?;
         if batch_number % 50 == 0 {
             println!(
@@ -100,7 +130,7 @@ async fn upload(qdrant: &Qdrant, products: &[Product]) -> Result<()> {
     Ok(())
 }
 
-fn points(batch: &[Product], first_id: usize, payload: fn(&Product) -> Value) -> Vec<Value> {
+fn points(batch: &[Product], first_id: usize, payload: &dyn Fn(&Product) -> Value) -> Vec<Value> {
     let mut points = Vec::new();
     for (offset, product) in batch.iter().enumerate() {
         points.push(json!({ "id": first_id + offset, "vector": {}, "payload": payload(product) }));
@@ -139,13 +169,35 @@ pub fn payload_b(product: &Product) -> Value {
     Value::Object(payload)
 }
 
+/// Design C: each value is stored as "name|value" in the shared field of its name.
+/// Only navigational names have a field.
+/// A field holds a list, because one name can have several values on a product.
+pub fn payload_c(product: &Product, assignment: &Assignment) -> Value {
+    let mut payload = category_payload(product);
+    let mut by_field: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, value) in &product.attributes {
+        // An attribute that no page lists is not facetable, so it is not stored.
+        if assignment.index_of(name).is_none() {
+            continue;
+        }
+        by_field
+            .entry(assignment.field(name))
+            .or_default()
+            .push(shared_value(name, value));
+    }
+    for (field, values) in by_field {
+        payload.insert(field, json!(values));
+    }
+    Value::Object(payload)
+}
+
 /// Writes the products with the given ids to one collection. A point that exists is replaced.
 /// Returns the time Qdrant says it spent on all batches together, in microseconds.
 pub async fn upload_points(
     qdrant: &Qdrant,
     collection: &str,
     entries: &[(usize, &Product)],
-    payload: fn(&Product) -> Value,
+    payload: &dyn Fn(&Product) -> Value,
 ) -> Result<u64> {
     let mut server_micros = 0;
     for batch in entries.chunks(BATCH_SIZE) {

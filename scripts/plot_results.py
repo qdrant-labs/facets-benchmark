@@ -13,9 +13,14 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-COLORS = {"A": "#E8833A", "B": "#3F6FB5"}
-NAMES = {"A": "Design A: one list", "B": "Design B: one field per attribute"}
-DESIGNS = ["A", "B"]
+COLORS = {"A": "#E8833A", "B": "#3F6FB5", "C": "#2E9E6B"}
+NAMES = {
+    "A": "Design A: one list",
+    "B": "Design B: one field per attribute",
+    "C": "Design C: shared fields",
+}
+DESIGNS = ["A", "B", "C"]
+COUNT_COLOR = "#8A8F9B"
 TEMPLATE = "plotly_white"
 MS_LOG = "milliseconds, log scale"
 
@@ -28,9 +33,9 @@ def read_csv(path: Path) -> pd.DataFrame | None:
 
 
 def save(fig: go.Figure, out: Path, name: str) -> None:
-    fig.update_layout(
-        template=TEMPLATE, font={"size": 14}, legend={"orientation": "h", "y": -0.2}
-    )
+    fig.update_layout(template=TEMPLATE, font={"size": 14})
+    if fig.layout.legend.y is None:
+        fig.update_layout(legend={"orientation": "h", "y": -0.2})
     path = out / f"{name}.html"
     fig.write_html(path, include_plotlyjs="cdn")
     print(f"wrote {path}")
@@ -328,14 +333,14 @@ def e8(runs: pd.DataFrame, out: Path) -> None:
     )
     timeouts = data[data["status"] == "timeout"]
     fig = make_subplots(
-        rows=2,
+        rows=len(DESIGNS),
         cols=1,
         subplot_titles=[NAMES[design] for design in DESIGNS],
-        vertical_spacing=0.22,
+        vertical_spacing=0.24,
     )
     fig.update_layout(
         title="E8: approximate against exact counts (server time)",
-        height=800,
+        height=480 * len(DESIGNS),
         barmode="group",
     )
     for row, design in enumerate(DESIGNS, start=1):
@@ -378,20 +383,92 @@ def e8(runs: pd.DataFrame, out: Path) -> None:
     save(fig, out, "e8_approximate_vs_exact")
 
 
+def e8_accuracy(accuracy: pd.DataFrame, out: Path) -> None:
+    """Approximate counts against the true counts. Exact counts are checked against the
+    true counts before every timing run, so they agree by construction."""
+    accuracy = accuracy.copy()
+    accuracy["page"] = accuracy.apply(
+        lambda row: (
+            f"{row['category']}"
+            + (f", {row['active_filters']} clicks" if row["active_filters"] else "")
+        ),
+        axis=1,
+    )
+    pages = list(dict.fromkeys(accuracy["page"]))
+    summary = (
+        accuracy.groupby(["design", "page"])
+        .agg(
+            values=("values", "sum"),
+            wrong=("wrong_values", "sum"),
+            gap=("biggest_gap_percent", "max"),
+        )
+        .reset_index()
+    )
+    fig = go.Figure()
+    for design in DESIGNS:
+        part = summary[summary["design"] == design].set_index("page").reindex(pages)
+        fig.add_trace(
+            go.Bar(
+                name=NAMES[design],
+                x=pages,
+                y=part["values"],
+                customdata=list(zip(part["wrong"].fillna(0), part["gap"].fillna(0))),
+                hovertemplate="%{x}<br>%{y} counts, %{customdata[0]:.0f} differ, biggest gap %{customdata[1]:.1f}%",
+                marker_color=COLORS[design],
+            )
+        )
+    total = int(summary["values"].sum())
+    wrong = int(summary["wrong"].sum())
+    fig.update_layout(
+        title=(
+            "E8: approximate counts against the true counts "
+            f"({wrong} of {total} counts differ, all designs)"
+        ),
+        barmode="group",
+        height=750,
+        margin={"b": 300, "t": 120},
+    )
+    fig.update_xaxes(tickangle=45)
+    fig.update_layout(legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"})
+    fig.update_yaxes(title_text="counts compared (values of the 10 panel attributes)")
+    fig.add_annotation(
+        text="Each bar is the number of counts compared on that page. Exact counts are checked against the true counts before every timing run, so they match.",
+        xref="paper",
+        yref="paper",
+        x=0,
+        y=-0.62,
+        showarrow=False,
+    )
+    save(fig, out, "e8_accuracy")
+
+
 def e5(summary: pd.DataFrame, out: Path) -> None:
     order = [
         "count-100",
         "count-500",
         "count-1000",
         "own-category",
+        "own-category-c",
         "search-then-facets",
+        "search-then-facets-c",
     ]
+    colors = {
+        "count-100": COUNT_COLOR,
+        "count-500": COUNT_COLOR,
+        "count-1000": COUNT_COLOR,
+        "own-category": COLORS["B"],
+        "own-category-c": COLORS["C"],
+        "search-then-facets": COLORS["B"],
+        "search-then-facets-c": COLORS["C"],
+    }
     names = {
         "count-100": "search 100,<br>count in code",
         "count-500": "search 500,<br>count in code",
         "count-1000": "search 1,000,<br>count in code",
-        "own-category": "facets on the<br>query's category",
-        "search-then-facets": "search, then<br>facets on its category",
+        "own-category": "facets on the<br>query's category,<br>design B",
+        "own-category-c": "facets on the<br>query's category,<br>design C",
+        "search-then-facets": "search, then<br>facets, design B",
+        "search-then-facets-c": "search, then<br>facets, design C",
     }
     # the file keeps every run, so use the largest run of each way
     summary = summary.sort_values("queries").drop_duplicates("way", keep="last")
@@ -408,7 +485,13 @@ def e5(summary: pd.DataFrame, out: Path) -> None:
             "True top 3 values that were found",
         ),
     )
-    fig.update_layout(title="E5: building the panel of a search page", showlegend=False)
+    fig.update_layout(
+        title="E5: building the panel of a search page",
+        showlegend=False,
+        width=1700,
+        height=700,
+        margin={"b": 230},
+    )
     panels = [
         ("client_p50_ms", "client_p95_ms", "up", MS_LOG, "log"),
         (
@@ -442,7 +525,7 @@ def e5(summary: pd.DataFrame, out: Path) -> None:
                 if column < 3
                 else [f"{v:.2f}" for v in summary[middle]],
                 textposition="outside",
-                marker_color=COLORS["B"],
+                marker_color=[colors[way] for way in summary.index],
             ),
             row=1,
             col=column,
@@ -453,7 +536,7 @@ def e5(summary: pd.DataFrame, out: Path) -> None:
         xref="paper",
         yref="paper",
         x=0,
-        y=-0.38,
+        y=-0.55,
         showarrow=False,
     )
     save(fig, out, "e5_search_page")
@@ -476,6 +559,7 @@ PAGES = [
     ("e6_panel_during_change", "E6: panel during change"),
     ("e7_index_cost", "E7: index cost"),
     ("e8_approximate_vs_exact", "E8: approximate vs exact"),
+    ("e8_accuracy", "E8: approximate vs true counts"),
 ]
 
 INDEX_HTML = """<!DOCTYPE html>
@@ -528,6 +612,8 @@ def main() -> None:
         e2(runs, args.out)
         e3(runs, args.out)
         e8(runs, args.out)
+    if (accuracy := read_csv(results / "accuracy.csv")) is not None:
+        e8_accuracy(accuracy, args.out)
     if (load := read_csv(results / "e4.csv")) is not None:
         e4(load, args.out)
     if (steps := read_csv(results / "e6_steps.csv")) is not None:

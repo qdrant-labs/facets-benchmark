@@ -1,5 +1,5 @@
-//! E4: what does design B's extra requests cost the server, and how many shoppers can each design serve?
-use crate::bench::{Design, ROUND_TIMEOUT_SECS, send_all, slowest_server_micros};
+//! E4: what do the extra requests of designs B and C cost the server, and how many shoppers can each design serve?
+use crate::bench::{DESIGNS, Design, ROUND_TIMEOUT_SECS, send_all, slowest_server_micros};
 use crate::csv::{append_lines, ms};
 use crate::green::wait_until_green;
 use crate::qdrant::{Qdrant, Result, is_timeout};
@@ -7,6 +7,7 @@ use facets_core::load_levels::{E4_LEVELS, highest_fine_level};
 use facets_core::metrics::series;
 use facets_core::plan::plan_e2;
 use facets_core::requests::FacetRequest;
+use facets_core::shared_fields::Assignment;
 use facets_core::stats::summarize;
 use facets_core::types::Product;
 use std::sync::Arc;
@@ -105,6 +106,7 @@ async fn read_cpu_after_refresh(qdrant: &Qdrant) -> Result<Cpu> {
 pub async fn run_e4(
     qdrant: &Qdrant,
     products: &[Product],
+    assignment: &Assignment,
     seconds: u64,
     out_path: &str,
 ) -> Result<()> {
@@ -131,8 +133,8 @@ pub async fn run_e4(
         "design", "shoppers", "panels", "panels/s", "p50 ms", "p95 ms", "p99 ms", "cpu ms/panel"
     );
 
-    for design in [Design::A, Design::B] {
-        let requests = Arc::new(design.requests(&scenario, false));
+    for design in DESIGNS {
+        let requests = Arc::new(design.requests(&scenario, assignment, false));
         wait_until_green(qdrant, design.collection()).await?;
         // Warm-up: one panel, not recorded.
         send_all(qdrant, design.collection(), &requests, ROUND_TIMEOUT_SECS).await?;

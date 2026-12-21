@@ -10,11 +10,12 @@ mod load;
 mod qdrant;
 
 use facets_core::plan::{Scenario, all_scenarios, plan_e1, plan_e2, plan_e3};
+use facets_core::shared_fields::{Assignment, assign_fields};
 use facets_core::types::Product;
 use qdrant::{Qdrant, Result};
 use std::env;
 
-const USAGE: &str = "usage: facets_bench <plan|load|index|e1|e2|e3|e4|e5plan|e5load|e5|e6|e7|e8|drop> [--data FILE] [--recreate] [--repeats N] [--out FILE] [--accuracy FILE] [--seconds N] [--e4-out FILE] [--e7-out FILE] [--steps FILE] [--latency FILE] [--dir FOLDER] [--queries N] [--e5-out FILE] [--e5-summary FILE]
+const USAGE: &str = "usage: facets_bench <plan|load|index|e1|e2|e3|e4|e5plan|e5load|e5|e6|e7|e8|drop> [--data FILE] [--recreate] [--repeats N] [--out FILE] [--accuracy FILE] [--seconds N] [--e4-out FILE] [--e7-out FILE] [--steps FILE] [--latency FILE] [--dir FOLDER] [--queries N] [--e5-out FILE] [--e5-summary FILE] [--design a|b|c (E7), b|c (E5)]
 drop: lists the collections. `drop NAME... --yes` or `drop --all --yes` deletes them.
 environment: QDRANT_URL (default http://localhost:6333), QDRANT_API_KEY, QDRANT_NODE_URL (E7 only)";
 
@@ -41,32 +42,41 @@ async fn run() -> Result<()> {
     }
     let data_path = flag_value(&args, "--data").unwrap_or("data/industrial.jsonl".to_string());
     let products = data::read_products(&data_path);
+    // Design C needs it for every command that loads or asks.
+    let assignment = assign_fields(&products);
 
     match command.as_str() {
         "plan" => {
             print_plan("E1", &plan_e1(&products));
             print_plan("E2", &plan_e2(&products));
             print_plan("E3", &plan_e3(&products));
-            Ok(())
+            print_fields(&assignment);
+            print_page_indexes(&products, &assignment);
+            e6::print_shared_field_overwrites(&products, &assignment)?;
+            check_fields(&all_scenarios(&products), &assignment)
         }
         "load" => {
             let recreate = args.contains(&"--recreate".to_string());
-            load::load(&qdrant, &products, &all_scenarios(&products), recreate).await
+            let scenarios = all_scenarios(&products);
+            check_fields(&scenarios, &assignment)?;
+            load::load(&qdrant, &products, &scenarios, &assignment, recreate).await
         }
-        "index" => load::add_missing_indexes(&qdrant, &all_scenarios(&products)).await,
-        "e1" => run_experiment(&qdrant, "E1", plan_e1(&products), &args).await,
-        "e2" => run_experiment(&qdrant, "E2", plan_e2(&products), &args).await,
-        "e3" => run_experiment(&qdrant, "E3", plan_e3(&products), &args).await,
-        "e4" => run_e4(&qdrant, &products, &args).await,
-        "e5plan" => e5::run_e5_plan(&products, &e5_dir(&args)),
+        "index" => load::add_missing_indexes(&qdrant, &all_scenarios(&products), &assignment).await,
+        "e1" => run_experiment(&qdrant, "E1", plan_e1(&products), &assignment, &args).await,
+        "e2" => run_experiment(&qdrant, "E2", plan_e2(&products), &assignment, &args).await,
+        "e3" => run_experiment(&qdrant, "E3", plan_e3(&products), &assignment, &args).await,
+        "e4" => run_e4(&qdrant, &products, &assignment, &args).await,
+        "e5plan" => e5::run_e5_plan(&products, &e5_dir(&args), &assignment),
         "e5load" => {
             let recreate = args.contains(&"--recreate".to_string());
-            e5::run_e5_load(&qdrant, &products, &e5_dir(&args), recreate).await
+            let which = e5::Which::from_flag(flag_value(&args, "--design"))?;
+            let dir = e5_dir(&args);
+            e5::run_e5_load(&qdrant, &products, &dir, &assignment, which, recreate).await
         }
-        "e5" => run_e5(&qdrant, &products, &args).await,
-        "e6" => run_e6(&qdrant, &products, &args).await,
-        "e7" => run_e7(&qdrant, &products, &args).await,
-        "e8" => run_e8(&qdrant, &products, &args).await,
+        "e5" => run_e5(&qdrant, &products, &assignment, &args).await,
+        "e6" => run_e6(&qdrant, &products, &assignment, &args).await,
+        "e7" => run_e7(&qdrant, &products, &assignment, &args).await,
+        "e8" => run_e8(&qdrant, &products, &assignment, &args).await,
         _ => Err(USAGE.into()),
     }
 }
@@ -117,7 +127,12 @@ fn join(names: &[&String]) -> String {
 }
 
 /// E7 builds its own two collections and adds indexes step by step.
-async fn run_e7(qdrant: &Qdrant, products: &[Product], args: &[String]) -> Result<()> {
+async fn run_e7(
+    qdrant: &Qdrant,
+    products: &[Product],
+    assignment: &Assignment,
+    args: &[String],
+) -> Result<()> {
     // Memory comes from one node's telemetry. QDRANT_NODE_URL points at that node, if the main address is a load balancer.
     let node = Qdrant::new(
         env::var("QDRANT_NODE_URL")
@@ -127,16 +142,22 @@ async fn run_e7(qdrant: &Qdrant, products: &[Product], args: &[String]) -> Resul
     );
     let recreate = args.contains(&"--recreate".to_string());
     let out = flag_value(args, "--e7-out").unwrap_or("results/e7.csv".to_string());
-    e7::run_e7(qdrant, &node, products, recreate, &out).await
+    let designs = e7::Designs::from_flag(flag_value(args, "--design"))?;
+    e7::run_e7(qdrant, &node, products, assignment, designs, recreate, &out).await
 }
 
 /// E4 sends panels from several shoppers at once, on the E1 collections.
-async fn run_e4(qdrant: &Qdrant, products: &[Product], args: &[String]) -> Result<()> {
+async fn run_e4(
+    qdrant: &Qdrant,
+    products: &[Product],
+    assignment: &Assignment,
+    args: &[String],
+) -> Result<()> {
     let seconds = flag_value(args, "--seconds")
         .unwrap_or("30".to_string())
         .parse()?;
     let out = flag_value(args, "--e4-out").unwrap_or("results/e4.csv".to_string());
-    e4::run_e4(qdrant, products, seconds, &out).await
+    e4::run_e4(qdrant, products, assignment, seconds, &out).await
 }
 
 fn e5_dir(args: &[String]) -> String {
@@ -144,29 +165,53 @@ fn e5_dir(args: &[String]) -> String {
 }
 
 /// E5 searches the vector collection that `e5load` built. `--queries N` runs only the first N queries.
-async fn run_e5(qdrant: &Qdrant, products: &[Product], args: &[String]) -> Result<()> {
+async fn run_e5(
+    qdrant: &Qdrant,
+    products: &[Product],
+    assignment: &Assignment,
+    args: &[String],
+) -> Result<()> {
+    let which = e5::Which::from_flag(flag_value(args, "--design"))?;
     let limit = match flag_value(args, "--queries") {
         Some(text) => Some(text.parse()?),
         None => None,
     };
     let out = flag_value(args, "--e5-out").unwrap_or("results/e5.csv".to_string());
     let summary = flag_value(args, "--e5-summary").unwrap_or("results/e5_summary.csv".to_string());
-    e5::run_e5(qdrant, products, &e5_dir(args), limit, &out, &summary).await
+    let dir = e5_dir(args);
+    let files = e5::Outputs {
+        rows: &out,
+        summary: &summary,
+    };
+    e5::run_e5(qdrant, products, &dir, assignment, which, limit, &files).await
 }
 
 /// E6 builds its own two collections and adds an attribute to them.
-async fn run_e6(qdrant: &Qdrant, products: &[Product], args: &[String]) -> Result<()> {
+async fn run_e6(
+    qdrant: &Qdrant,
+    products: &[Product],
+    assignment: &Assignment,
+    args: &[String],
+) -> Result<()> {
     let repeats = flag_value(args, "--repeats")
         .unwrap_or("50".to_string())
         .parse()?;
     let recreate = args.contains(&"--recreate".to_string());
     let steps = flag_value(args, "--steps").unwrap_or("results/e6_steps.csv".to_string());
     let latency = flag_value(args, "--latency").unwrap_or("results/e6_latency.csv".to_string());
-    e6::run_e6(qdrant, products, repeats, recreate, &steps, &latency).await
+    e6::run_e6(
+        qdrant, products, assignment, repeats, recreate, &steps, &latency,
+    )
+    .await
 }
 
 /// E8 uses the pages of E1, and the pages of E3 that have at least one click.
-async fn run_e8(qdrant: &Qdrant, products: &[Product], args: &[String]) -> Result<()> {
+async fn run_e8(
+    qdrant: &Qdrant,
+    products: &[Product],
+    assignment: &Assignment,
+    args: &[String],
+) -> Result<()> {
     let mut scenarios = plan_e1(products);
     for scenario in plan_e3(products) {
         if !scenario.filters.is_empty() {
@@ -179,13 +224,14 @@ async fn run_e8(qdrant: &Qdrant, products: &[Product], args: &[String]) -> Resul
         .parse()?;
     let out = flag_value(args, "--out").unwrap_or("results/runs.csv".to_string());
     let accuracy = flag_value(args, "--accuracy").unwrap_or("results/accuracy.csv".to_string());
-    bench::run_e8(qdrant, &scenarios, repeats, &out, &accuracy).await
+    bench::run_e8(qdrant, &scenarios, assignment, repeats, &out, &accuracy).await
 }
 
 async fn run_experiment(
     qdrant: &Qdrant,
     name: &str,
     scenarios: Vec<Scenario>,
+    assignment: &Assignment,
     args: &[String],
 ) -> Result<()> {
     print_plan(name, &scenarios);
@@ -193,13 +239,83 @@ async fn run_experiment(
         .unwrap_or("100".to_string())
         .parse()?;
     let out = flag_value(args, "--out").unwrap_or("results/runs.csv".to_string());
-    bench::run(qdrant, name, &scenarios, repeats, &out).await
+    bench::run(qdrant, name, &scenarios, assignment, repeats, &out).await
 }
 
 /// The value after a flag, for example `--repeats 100`.
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     let position = args.iter().position(|arg| arg == flag)?;
     args.get(position + 1).cloned()
+}
+
+/// How many fields design C needs, and the least any assignment could use.
+fn print_fields(assignment: &Assignment) {
+    println!("--- design C ---");
+    println!(
+        "{} attribute names share {} fields. The most names in one category is {}.",
+        assignment.name_count(),
+        assignment.field_count(),
+        assignment.largest_group
+    );
+}
+
+/// What the E6 and E2 page indexes in each design: how many fields hold a value on this page,
+/// and how many indexed values a product has on average.
+fn print_page_indexes(products: &[Product], assignment: &Assignment) {
+    let Some(scenario) = plan_e2(products)
+        .into_iter()
+        .find(|scenario| scenario.panel.len() == 10)
+    else {
+        return;
+    };
+    let page = facets_core::panel::products_in_page(products, &scenario.page);
+    let mut used = std::collections::HashSet::new();
+    let mut values_c = 0;
+    let mut values_b = 0;
+    for product in &page {
+        for (name, _) in &product.attributes {
+            if assignment.index_of(name).is_some() {
+                used.insert(assignment.field(name));
+                values_c += 1;
+            }
+            if scenario
+                .panel
+                .iter()
+                .any(|attribute| attribute.name == *name)
+            {
+                values_b += 1;
+            }
+        }
+    }
+    let size = page.len() as f64;
+    println!(
+        "page {} ({} products): design C has {} indexes, {} of them with a value on this page, {:.1} indexed values per product",
+        scenario.page.label(),
+        page.len(),
+        assignment.field_count() + 3,
+        used.len(),
+        values_c as f64 / size
+    );
+    println!(
+        "design B indexes the {} panel attributes: {:.1} indexed values per product",
+        scenario.panel.len(),
+        values_b as f64 / size
+    );
+}
+
+/// Design C can only ask for names that have a field.
+fn check_fields(scenarios: &[Scenario], assignment: &Assignment) -> Result<()> {
+    for scenario in scenarios {
+        let mut names: Vec<&str> = scenario.panel.iter().map(|a| a.name.as_str()).collect();
+        names.extend(scenario.filters.iter().map(|click| click.name.as_str()));
+        for name in names {
+            if assignment.index_of(name).is_none() {
+                return Err(format!("design C has no field for \"{name}\"").into());
+            }
+        }
+    }
+    println!("design C has a field for every panel and click attribute");
+    Ok(())
 }
 
 fn print_plan(experiment: &str, scenarios: &[Scenario]) {

@@ -2,18 +2,20 @@
 use crate::bench::{ROUND_TIMEOUT_SECS, send_all, slowest_server_micros};
 use crate::csv::{append_lines, ms, quote};
 use crate::green::wait_until_green;
-use crate::load::payload_b;
+use crate::load::{payload_b, payload_c};
 use crate::qdrant::{Qdrant, Result, is_timeout};
 use facets_core::naming::field_name;
 use facets_core::panel::{
-    AttrStats, PANEL_SIZE, attribute_stats, panel_from, pick_panel, products_in_page,
+    AttrStats, PANEL_SIZE, attribute_stats, distinct_pairs, panel_from, pick_panel,
+    products_in_page,
 };
 use facets_core::plan::Scenario;
-use facets_core::requests::{page_field, requests_b};
+use facets_core::requests::{page_field, requests_b, requests_c};
 use facets_core::search_panel::{
     E5_CATEGORY_LEVEL, E5_RESULT_COUNTS, TOP_FOR_CATEGORY, count_results, most_common_category,
     share_gap, stats_from_facets, top3_match,
 };
+use facets_core::shared_fields::{Assignment, values_of_attribute};
 use facets_core::stats::{mean, percentile_of_scores, summarize};
 use facets_core::types::{Page, Product};
 use serde_json::{Value, json};
@@ -24,6 +26,8 @@ use std::path::Path;
 use std::time::Instant;
 
 pub const COLLECTION: &str = "facets_e5";
+/// The same documents with design C: attribute values in shared fields.
+pub const COLLECTION_C: &str = "facets_e5_c";
 /// Queries run through every way once before measuring, to warm the cluster up.
 const WARMUP_QUERIES: usize = 20;
 const UPSERT_BATCH: usize = 250;
@@ -53,23 +57,60 @@ struct Input<'a> {
     truth: Vec<u32>,
 }
 
-/// The three ways to build the panel of a search page.
+/// The ways to build the panel of a search page.
 #[derive(Clone, Copy)]
 enum Way {
     /// Search for this many results, then count their attributes in code.
     CountResults(usize),
     /// Facets on the category of the query's own product.
-    OwnCategory,
+    OwnCategory(Layout),
     /// Search for the top results, take their most common category, then facets on it.
-    SearchThenFacets,
+    SearchThenFacets(Layout),
+}
+
+/// How the attributes are stored: one field each (design B) or shared fields (design C).
+#[derive(Clone, Copy)]
+enum Layout {
+    B,
+    C,
+}
+
+impl Layout {
+    fn collection(&self) -> &'static str {
+        match self {
+            Layout::B => COLLECTION,
+            Layout::C => COLLECTION_C,
+        }
+    }
+}
+
+/// Which designs a run or a load covers.
+#[derive(Clone, Copy)]
+pub struct Which {
+    pub b: bool,
+    pub c: bool,
+}
+
+impl Which {
+    /// `--design b`, `--design c`, or both when the flag is missing.
+    pub fn from_flag(flag: Option<String>) -> Result<Which> {
+        match flag.as_deref() {
+            None => Ok(Which { b: true, c: true }),
+            Some("b") | Some("B") => Ok(Which { b: true, c: false }),
+            Some("c") | Some("C") => Ok(Which { b: false, c: true }),
+            Some(other) => Err(format!("--design is b or c, not {other}").into()),
+        }
+    }
 }
 
 impl Way {
     fn label(&self) -> String {
         match self {
             Way::CountResults(k) => format!("count-{k}"),
-            Way::OwnCategory => "own-category".to_string(),
-            Way::SearchThenFacets => "search-then-facets".to_string(),
+            Way::OwnCategory(Layout::B) => "own-category".to_string(),
+            Way::OwnCategory(Layout::C) => "own-category-c".to_string(),
+            Way::SearchThenFacets(Layout::B) => "search-then-facets".to_string(),
+            Way::SearchThenFacets(Layout::C) => "search-then-facets-c".to_string(),
         }
     }
 
@@ -81,13 +122,19 @@ impl Way {
     }
 }
 
-fn all_ways() -> Vec<Way> {
+fn all_ways(which: Which) -> Vec<Way> {
     let mut ways = Vec::new();
-    for k in E5_RESULT_COUNTS {
-        ways.push(Way::CountResults(k));
+    if which.b {
+        for k in E5_RESULT_COUNTS {
+            ways.push(Way::CountResults(k));
+        }
+        ways.push(Way::OwnCategory(Layout::B));
+        ways.push(Way::SearchThenFacets(Layout::B));
     }
-    ways.push(Way::OwnCategory);
-    ways.push(Way::SearchThenFacets);
+    if which.c {
+        ways.push(Way::OwnCategory(Layout::C));
+        ways.push(Way::SearchThenFacets(Layout::C));
+    }
     ways
 }
 
@@ -247,6 +294,25 @@ fn plan_panels(input: &Input, categories: &mut Categories) -> Vec<Vec<AttrStats>
     panels
 }
 
+/// The shared fields of design C and the category field.
+fn index_fields_c(assignment: &Assignment) -> Vec<String> {
+    let mut fields = assignment.fields();
+    fields.push(page_field(E5_CATEGORY_LEVEL));
+    fields
+}
+
+/// Design C has a field only for the names that a page lists. Every panel name needs one.
+fn check_panels_have_fields(panels: &[Vec<AttrStats>], assignment: &Assignment) -> Result<()> {
+    for panel in panels {
+        for attribute in panel {
+            if assignment.index_of(&attribute.name).is_none() {
+                return Err(format!("design C has no field for \"{}\"", attribute.name).into());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Every payload field that a facet request of any panel needs, and the category field.
 fn index_fields(panels: &[Vec<AttrStats>]) -> Vec<String> {
     let mut fields: Vec<String> = Vec::new();
@@ -266,11 +332,16 @@ fn index_fields(panels: &[Vec<AttrStats>]) -> Vec<String> {
 // ---------------------------------------------------------------- loading
 
 /// Shows what E5 would do, without touching Qdrant: the queries, the panels and the indexes.
-pub fn run_e5_plan(products: &[Product], dir: &str) -> Result<()> {
+pub fn run_e5_plan(products: &[Product], dir: &str, assignment: &Assignment) -> Result<()> {
     let input = read_input(Path::new(dir), products, None)?;
     let mut categories = Categories::new(products);
     let panels = plan_panels(&input, &mut categories);
     let fields = index_fields(&panels);
+    check_panels_have_fields(&panels, assignment)?;
+    println!(
+        "design C: every panel attribute has a field, {} indexes needed",
+        index_fields_c(assignment).len()
+    );
     println!(
         "{} documents, {} queries with a level-{} category, {} indexes needed",
         input.docs.len(),
@@ -302,38 +373,83 @@ pub async fn run_e5_load(
     qdrant: &Qdrant,
     products: &[Product],
     dir: &str,
+    assignment: &Assignment,
+    which: Which,
     recreate: bool,
 ) -> Result<()> {
     let dir = Path::new(dir);
     let input = read_input(dir, products, None)?;
     let mut categories = Categories::new(products);
-    let fields = index_fields(&plan_panels(&input, &mut categories));
-    println!(
-        "{} documents, {} queries, {} indexes, vectors of {} numbers",
-        input.docs.len(),
-        input.queries.len(),
-        fields.len(),
-        input.dimensions
-    );
+    let panels = plan_panels(&input, &mut categories);
+    if which.c {
+        check_panels_have_fields(&panels, assignment)?;
+    }
+    if which.b {
+        let fields = index_fields(&panels);
+        println!(
+            "{} documents, {} queries, {} indexes, vectors of {} numbers",
+            input.docs.len(),
+            input.queries.len(),
+            fields.len(),
+            input.dimensions
+        );
+        build(
+            qdrant, COLLECTION, &fields, dir, &input, &payload_b, recreate,
+        )
+        .await?;
+    }
+    if which.c {
+        let fields = index_fields_c(assignment);
+        println!("design C: {} indexes", fields.len());
+        let payload = |product: &Product| payload_c(product, assignment);
+        build(
+            qdrant,
+            COLLECTION_C,
+            &fields,
+            dir,
+            &input,
+            &payload,
+            recreate,
+        )
+        .await?;
+    }
+    Ok(())
+}
 
-    if qdrant.collection_exists(COLLECTION).await? {
+/// Creates one E5 collection with its indexes, uploads the documents, and waits for green.
+async fn build(
+    qdrant: &Qdrant,
+    collection: &str,
+    fields: &[String],
+    dir: &Path,
+    input: &Input<'_>,
+    payload: &dyn Fn(&Product) -> Value,
+    recreate: bool,
+) -> Result<()> {
+    if qdrant.collection_exists(collection).await? {
         if !recreate {
-            return Err(format!("{COLLECTION} exists. Use --recreate to replace it.").into());
+            return Err(format!("{collection} exists. Use --recreate to replace it.").into());
         }
-        qdrant.delete_collection(COLLECTION).await?;
+        qdrant.delete_collection(collection).await?;
     }
     qdrant
-        .create_vector_collection(COLLECTION, input.dimensions)
+        .create_vector_collection(collection, input.dimensions)
         .await?;
-    for field in &fields {
-        qdrant.create_keyword_index(COLLECTION, field).await?;
+    for field in fields {
+        qdrant.create_keyword_index(collection, field).await?;
     }
-    upload(qdrant, dir, &input).await?;
-    wait_until_green(qdrant, COLLECTION).await
+    upload(qdrant, collection, dir, input, payload).await?;
+    wait_until_green(qdrant, collection).await
 }
 
 /// Reads the vectors from their file batch by batch, so that they never all sit in memory.
-async fn upload(qdrant: &Qdrant, dir: &Path, input: &Input<'_>) -> Result<()> {
+async fn upload(
+    qdrant: &Qdrant,
+    collection: &str,
+    dir: &Path,
+    input: &Input<'_>,
+    payload: &dyn Fn(&Product) -> Value,
+) -> Result<()> {
     let mut file = File::open(dir.join("docs.f32"))?;
     let row_bytes = input.dimensions * 4;
     for (batch_number, batch) in input.docs.chunks(UPSERT_BATCH).enumerate() {
@@ -346,10 +462,10 @@ async fn upload(qdrant: &Qdrant, dir: &Path, input: &Input<'_>) -> Result<()> {
             points.push(json!({
                 "id": first_id + offset,
                 "vector": vector,
-                "payload": payload_b(product),
+                "payload": payload(product),
             }));
         }
-        qdrant.upsert(COLLECTION, points).await?;
+        qdrant.upsert(collection, points).await?;
         if batch_number % 100 == 0 {
             println!(
                 "uploaded {} of {} documents",
@@ -361,7 +477,7 @@ async fn upload(qdrant: &Qdrant, dir: &Path, input: &Input<'_>) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------- the three ways
+// ---------------------------------------------------------------- the ways
 
 /// The nearest products have no attributes in the response, only the panel fields.
 /// This turns each payload back into a product that the counting code understands.
@@ -421,11 +537,15 @@ async fn count_results_way(
 async fn facets_of(
     qdrant: &Qdrant,
     categories: &mut Categories<'_>,
+    assignment: &Assignment,
+    layout: Layout,
     page: &Page,
     panel: &[AttrStats],
 ) -> Result<(Vec<AttrStats>, u64, u64)> {
     // Each request asks for as many values as the category has, so that none is cut off.
     let sized_panel = panel_from(categories.stats_of(page), panel);
+    // A shared field also holds the values of other names, so design C asks for every pair.
+    let pairs = distinct_pairs(categories.stats_of(page));
     let scenario = Scenario {
         label: "e5".to_string(),
         page: page.clone(),
@@ -433,17 +553,23 @@ async fn facets_of(
         filters: Vec::new(),
         matching: 0,
         panel: sized_panel.clone(),
-        distinct_pairs: 0,
+        distinct_pairs: pairs,
     };
-    let requests = requests_b(&scenario, false);
+    let requests = match layout {
+        Layout::B => requests_b(&scenario, false),
+        Layout::C => requests_c(&scenario, assignment, false),
+    };
 
     let start = Instant::now();
-    let answers = send_all(qdrant, COLLECTION, &requests, ROUND_TIMEOUT_SECS).await?;
+    let answers = send_all(qdrant, layout.collection(), &requests, ROUND_TIMEOUT_SECS).await?;
     let client = micros(start);
     let server = slowest_server_micros(&answers);
     let mut lists = Vec::new();
-    for answer in answers {
-        lists.push(answer.counts);
+    for (attribute, answer) in sized_panel.iter().zip(answers) {
+        lists.push(match layout {
+            Layout::B => answer.counts,
+            Layout::C => values_of_attribute(answer.counts, &attribute.name),
+        });
     }
     Ok((stats_from_facets(&sized_panel, lists), client, server))
 }
@@ -452,11 +578,13 @@ async fn facets_of(
 async fn own_category_way(
     qdrant: &Qdrant,
     categories: &mut Categories<'_>,
+    assignment: &Assignment,
+    layout: Layout,
     query: &Query,
     panel: &[AttrStats],
 ) -> Result<Outcome> {
     let (counts, client_micros, server_micros) =
-        facets_of(qdrant, categories, &query.page, panel).await?;
+        facets_of(qdrant, categories, assignment, layout, &query.page, panel).await?;
     Ok(Outcome {
         client_micros,
         server_micros,
@@ -469,6 +597,8 @@ async fn own_category_way(
 async fn search_then_facets_way(
     qdrant: &Qdrant,
     categories: &mut Categories<'_>,
+    assignment: &Assignment,
+    layout: Layout,
     query: &Query,
     panel: &[AttrStats],
 ) -> Result<Option<Outcome>> {
@@ -476,7 +606,7 @@ async fn search_then_facets_way(
     let start = Instant::now();
     let answer = qdrant
         .search(
-            COLLECTION,
+            layout.collection(),
             &query.vector,
             TOP_FOR_CATEGORY,
             std::slice::from_ref(&category_field),
@@ -498,7 +628,8 @@ async fn search_then_facets_way(
         level: E5_CATEGORY_LEVEL,
         value: picked.clone(),
     };
-    let (counts, facet_client, facet_server) = facets_of(qdrant, categories, &page, panel).await?;
+    let (counts, facet_client, facet_server) =
+        facets_of(qdrant, categories, assignment, layout, &page, panel).await?;
     Ok(Some(Outcome {
         client_micros: search_micros + facet_client,
         server_micros: answer.server_micros + facet_server,
@@ -510,16 +641,19 @@ async fn search_then_facets_way(
 async fn measure(
     qdrant: &Qdrant,
     categories: &mut Categories<'_>,
+    assignment: &Assignment,
     way: Way,
     query: &Query,
     panel: &[AttrStats],
 ) -> Result<Option<Outcome>> {
     match way {
         Way::CountResults(k) => Ok(Some(count_results_way(qdrant, query, panel, k).await?)),
-        Way::OwnCategory => Ok(Some(
-            own_category_way(qdrant, categories, query, panel).await?,
+        Way::OwnCategory(layout) => Ok(Some(
+            own_category_way(qdrant, categories, assignment, layout, query, panel).await?,
         )),
-        Way::SearchThenFacets => search_then_facets_way(qdrant, categories, query, panel).await,
+        Way::SearchThenFacets(layout) => {
+            search_then_facets_way(qdrant, categories, assignment, layout, query, panel).await
+        }
     }
 }
 
@@ -578,28 +712,45 @@ impl Cells {
     }
 }
 
+/// Where the rows and the summary of a run go.
+pub struct Outputs<'a> {
+    pub rows: &'a str,
+    pub summary: &'a str,
+}
+
 /// Runs every way for every query, once each. A way that times out stops, the others go on.
 pub async fn run_e5(
     qdrant: &Qdrant,
     products: &[Product],
     dir: &str,
+    assignment: &Assignment,
+    which: Which,
     limit: Option<usize>,
-    out: &str,
-    summary_out: &str,
+    files: &Outputs<'_>,
 ) -> Result<()> {
+    let out = files.rows;
+    let summary_out = files.summary;
     let input = read_input(Path::new(dir), products, limit)?;
     let mut categories = Categories::new(products);
     let panels = plan_panels(&input, &mut categories);
-    let ways = all_ways();
+    if which.c {
+        check_panels_have_fields(&panels, assignment)?;
+    }
+    let ways = all_ways(which);
     let version = qdrant.version().await?;
     println!("{} queries, {} ways", input.queries.len(), ways.len());
 
-    wait_until_green(qdrant, COLLECTION).await?;
+    if which.b {
+        wait_until_green(qdrant, COLLECTION).await?;
+    }
+    if which.c {
+        wait_until_green(qdrant, COLLECTION_C).await?;
+    }
     let warmup = WARMUP_QUERIES.min(input.queries.len());
     println!("warming up with {warmup} queries");
     for (query, panel) in input.queries.iter().zip(&panels).take(warmup) {
         for way in &ways {
-            measure(qdrant, &mut categories, *way, query, panel).await?;
+            measure(qdrant, &mut categories, assignment, *way, query, panel).await?;
         }
     }
 
@@ -613,7 +764,7 @@ pub async fn run_e5(
             if stopped[index] {
                 continue;
             }
-            match measure(qdrant, &mut categories, *way, query, panel).await {
+            match measure(qdrant, &mut categories, assignment, *way, query, panel).await {
                 Ok(Some(outcome)) => {
                     let gap = share_gap(&truth, &outcome.counts);
                     let top3 = top3_match(&truth, &outcome.counts);

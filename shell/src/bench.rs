@@ -1,11 +1,12 @@
 use crate::csv::{AccuracyRow, Runs, append_accuracy, append_runs, ms};
 use crate::green::wait_until_green;
-use crate::load::{COLLECTION_A, COLLECTION_B};
+use crate::load::{COLLECTION_A, COLLECTION_B, COLLECTION_C};
 use crate::qdrant::{BoxError, FacetAnswer, Qdrant, Result, is_timeout};
 use facets_core::compare::{Count, count_gaps, counts_match, expected_counts, keep_panel_tags};
 use facets_core::naming::attr_tag;
 use facets_core::plan::Scenario;
-use facets_core::requests::{FacetRequest, request_a, requests_b};
+use facets_core::requests::{FacetRequest, request_a, requests_b, requests_c};
+use facets_core::shared_fields::{Assignment, counts_of_attribute};
 use facets_core::stats::{Summary, summarize};
 use futures::future::join_all;
 use std::time::Instant;
@@ -17,15 +18,23 @@ pub const ROUND_TIMEOUT_SECS: u64 = 60;
 
 #[derive(Clone, Copy)]
 pub enum Design {
+    /// One list of "name=value" tags, one index.
     A,
+    /// One field and one index for each attribute name.
     B,
+    /// Attribute names that never appear in one category share a field.
+    C,
 }
+
+/// All designs, in the order they are measured.
+pub const DESIGNS: [Design; 3] = [Design::A, Design::B, Design::C];
 
 impl Design {
     pub fn label(self) -> &'static str {
         match self {
             Design::A => "A",
             Design::B => "B",
+            Design::C => "C",
         }
     }
 
@@ -33,14 +42,21 @@ impl Design {
         match self {
             Design::A => COLLECTION_A,
             Design::B => COLLECTION_B,
+            Design::C => COLLECTION_C,
         }
     }
 
-    /// Design A sends one request. Design B sends one per panel attribute.
-    pub fn requests(self, scenario: &Scenario, exact: bool) -> Vec<FacetRequest> {
+    /// Design A sends one request. Designs B and C send one per panel attribute.
+    pub fn requests(
+        self,
+        scenario: &Scenario,
+        assignment: &Assignment,
+        exact: bool,
+    ) -> Vec<FacetRequest> {
         match self {
             Design::A => vec![request_a(scenario, exact)],
             Design::B => requests_b(scenario, exact),
+            Design::C => requests_c(scenario, assignment, exact),
         }
     }
 }
@@ -60,14 +76,16 @@ pub async fn run(
     qdrant: &Qdrant,
     experiment: &str,
     scenarios: &[Scenario],
+    assignment: &Assignment,
     repeats: usize,
     out_path: &str,
 ) -> Result<()> {
     let version = qdrant.version().await?;
-    wait_until_green(qdrant, COLLECTION_A).await?;
-    wait_until_green(qdrant, COLLECTION_B).await?;
+    for design in DESIGNS {
+        wait_until_green(qdrant, design.collection()).await?;
+    }
     for scenario in scenarios {
-        check_scenario(qdrant, scenario).await?;
+        check_scenario(qdrant, scenario, assignment).await?;
     }
     println!(
         "correctness check passed on all {} scenarios",
@@ -79,8 +97,8 @@ pub async fn run(
         "scenario", "page", "matching", "design", "side", "min", "p50", "p95", "p99", "max"
     );
     for scenario in scenarios {
-        for design in [Design::A, Design::B] {
-            let timings = measure(qdrant, scenario, design, repeats, false).await?;
+        for design in DESIGNS {
+            let timings = measure(qdrant, scenario, design, assignment, repeats, false).await?;
             record(experiment, scenario, design, &timings, &version, out_path)?;
         }
     }
@@ -138,6 +156,7 @@ fn record(
 pub async fn run_e8(
     qdrant: &Qdrant,
     scenarios: &[Scenario],
+    assignment: &Assignment,
     repeats: usize,
     out_path: &str,
     accuracy_path: &str,
@@ -148,11 +167,11 @@ pub async fn run_e8(
         "scenario", "page", "matching", "design", "side", "min", "p50", "p95", "p99", "max"
     );
     for scenario in scenarios {
-        for design in [Design::A, Design::B] {
-            measure_accuracy(qdrant, scenario, design, accuracy_path).await?;
+        for design in DESIGNS {
+            measure_accuracy(qdrant, scenario, design, assignment, accuracy_path).await?;
             for (experiment, exact) in [("E8-approx", false), ("E8-exact", true)] {
                 println!("{experiment}");
-                let timings = measure(qdrant, scenario, design, repeats, exact).await?;
+                let timings = measure(qdrant, scenario, design, assignment, repeats, exact).await?;
                 record(experiment, scenario, design, &timings, &version, out_path)?;
             }
         }
@@ -165,10 +184,11 @@ async fn measure_accuracy(
     qdrant: &Qdrant,
     scenario: &Scenario,
     design: Design,
+    assignment: &Assignment,
     accuracy_path: &str,
 ) -> Result<()> {
     wait_until_green(qdrant, design.collection()).await?;
-    let requests = design.requests(scenario, false);
+    let requests = design.requests(scenario, assignment, false);
     let answers = match send_all(qdrant, design.collection(), &requests, ROUND_TIMEOUT_SECS).await {
         Ok(answers) => answers,
         Err(error) if is_timeout(error.as_ref()) => {
@@ -219,6 +239,7 @@ pub fn panel_counts(design: Design, answers: Vec<FacetAnswer>, scenario: &Scenar
             keep_panel_tags(counts, &scenario.panel)
         }
         Design::B => retag(answers, scenario),
+        Design::C => own_values(answers, scenario),
     }
 }
 
@@ -251,11 +272,12 @@ async fn measure(
     qdrant: &Qdrant,
     scenario: &Scenario,
     design: Design,
+    assignment: &Assignment,
     repeats: usize,
     exact: bool,
 ) -> Result<Timings> {
     wait_until_green(qdrant, design.collection()).await?;
-    let requests = design.requests(scenario, exact);
+    let requests = design.requests(scenario, assignment, exact);
     let mut timings = Timings {
         client_micros: Vec::new(),
         server_micros: Vec::new(),
@@ -313,42 +335,33 @@ pub async fn send_all(
     join_all(calls).await.into_iter().collect()
 }
 
-/// Both designs must give the exact counts that we worked out from the data.
-async fn check_scenario(qdrant: &Qdrant, scenario: &Scenario) -> Result<()> {
+/// Every design must give the exact counts that we worked out from the data.
+async fn check_scenario(
+    qdrant: &Qdrant,
+    scenario: &Scenario,
+    assignment: &Assignment,
+) -> Result<()> {
     let expected = expected_counts(&scenario.panel);
     let page = format!("{} ({})", scenario.page.label(), scenario.label);
 
     // A design that times out is not checked. Any other error stops the run.
-    let requests_a = Design::A.requests(scenario, true);
-    match send_all(qdrant, COLLECTION_A, &requests_a, CHECK_TIMEOUT_SECS).await {
-        Ok(answers) => {
-            let mut counts_a = Vec::new();
-            for answer in answers {
-                counts_a.extend(answer.counts);
+    for design in DESIGNS {
+        let requests = design.requests(scenario, assignment, true);
+        let sent = send_all(qdrant, design.collection(), &requests, CHECK_TIMEOUT_SECS).await;
+        match sent {
+            Ok(answers) => {
+                let got = panel_counts(design, answers, scenario);
+                if !counts_match(&expected, &got) {
+                    return Err(
+                        format!("design {} gives wrong counts on {page}", design.label()).into(),
+                    );
+                }
             }
-            let from_a = keep_panel_tags(counts_a, &scenario.panel);
-            if !counts_match(&expected, &from_a) {
-                return Err(format!("design A gives wrong counts on {page}").into());
+            Err(error) if is_timeout(error.as_ref()) => {
+                println!("design {} not checked on {page}: timed out", design.label());
             }
+            Err(error) => return Err(error),
         }
-        Err(error) if is_timeout(error.as_ref()) => {
-            println!("design A not checked on {page}: timed out");
-        }
-        Err(error) => return Err(error),
-    }
-
-    let requests_b = Design::B.requests(scenario, true);
-    match send_all(qdrant, COLLECTION_B, &requests_b, CHECK_TIMEOUT_SECS).await {
-        Ok(answers) => {
-            let from_b = retag(answers, scenario);
-            if !counts_match(&expected, &from_b) {
-                return Err(format!("design B gives wrong counts on {page}").into());
-            }
-        }
-        Err(error) if is_timeout(error.as_ref()) => {
-            println!("design B not checked on {page}: timed out");
-        }
-        Err(error) => return Err(error),
     }
     Ok(())
 }
@@ -363,6 +376,16 @@ fn retag(answers: Vec<FacetAnswer>, scenario: &Scenario) -> Vec<Count> {
                 count: count.count,
             });
         }
+    }
+    tagged
+}
+
+/// Design C answers hold "name|value" texts from every name of the field.
+/// This keeps the values of each panel attribute and turns them into "name=value" tags.
+fn own_values(answers: Vec<FacetAnswer>, scenario: &Scenario) -> Vec<Count> {
+    let mut tagged = Vec::new();
+    for (attribute, answer) in scenario.panel.iter().zip(answers) {
+        tagged.extend(counts_of_attribute(answer.counts, &attribute.name));
     }
     tagged
 }

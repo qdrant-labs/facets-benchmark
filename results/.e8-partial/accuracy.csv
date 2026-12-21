@@ -1,0 +1,251 @@
+experiment,design,category,active_filters,attribute,values,wrong_values,biggest_gap,biggest_gap_percent
+E8,A,L3:Fluid & Liquid Handling,0,Brand,6,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Country_032of_032Origin,3,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Date_032First_032Available,75,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Item_032Weight,5,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Item_032model_032number,72,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Manufacturer,45,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Material,3,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Package_032Dimensions,70,0,0,0.00
+E8,A,L3:Fluid & Liquid Handling,0,Product_032Dimensions,18,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Brand,6,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Country_032of_032Origin,3,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Date_032First_032Available,75,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Item_032Weight,5,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Item_032model_032number,72,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Manufacturer,45,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Material,3,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Package_032Dimensions,70,0,0,0.00
+E8,B,L3:Fluid & Liquid Handling,0,Product_032Dimensions,18,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Brand,6,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Country_032of_032Origin,3,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Date_032First_032Available,75,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Item_032Weight,5,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Item_032model_032number,72,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Manufacturer,45,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Material,3,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Package_032Dimensions,70,0,0,0.00
+E8,C,L3:Fluid & Liquid Handling,0,Product_032Dimensions,18,0,0,0.00
+E8,A,L3:Coatings,0,Best_032Sellers_032Rank,70,0,0,0.00
+E8,A,L3:Coatings,0,Brand,94,0,0,0.00
+E8,A,L3:Coatings,0,Color,69,0,0,0.00
+E8,A,L3:Coatings,0,Compatible_032Material,34,0,0,0.00
+E8,A,L3:Coatings,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,A,L3:Coatings,0,Item_032Form,13,0,0,0.00
+E8,A,L3:Coatings,0,Item_032Volume,33,0,0,0.00
+E8,A,L3:Coatings,0,Item_032Weight,92,0,0,0.00
+E8,A,L3:Coatings,0,Material,39,0,0,0.00
+E8,A,L3:Coatings,0,Size,55,0,0,0.00
+E8,B,L3:Coatings,0,Best_032Sellers_032Rank,70,0,0,0.00
+E8,B,L3:Coatings,0,Brand,94,0,0,0.00
+E8,B,L3:Coatings,0,Color,69,0,0,0.00
+E8,B,L3:Coatings,0,Compatible_032Material,34,0,0,0.00
+E8,B,L3:Coatings,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,B,L3:Coatings,0,Item_032Form,13,0,0,0.00
+E8,B,L3:Coatings,0,Item_032Volume,33,0,0,0.00
+E8,B,L3:Coatings,0,Item_032Weight,92,0,0,0.00
+E8,B,L3:Coatings,0,Material,39,0,0,0.00
+E8,B,L3:Coatings,0,Size,55,0,0,0.00
+E8,C,L3:Coatings,0,Best_032Sellers_032Rank,70,0,0,0.00
+E8,C,L3:Coatings,0,Brand,94,0,0,0.00
+E8,C,L3:Coatings,0,Color,69,0,0,0.00
+E8,C,L3:Coatings,0,Compatible_032Material,34,0,0,0.00
+E8,C,L3:Coatings,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,C,L3:Coatings,0,Item_032Form,13,0,0,0.00
+E8,C,L3:Coatings,0,Item_032Volume,33,0,0,0.00
+E8,C,L3:Coatings,0,Item_032Weight,92,0,0,0.00
+E8,C,L3:Coatings,0,Material,39,0,0,0.00
+E8,C,L3:Coatings,0,Size,55,0,0,0.00
+E8,A,L3:Chains,0,Batteries_032Included_063,1,0,0,0.00
+E8,A,L3:Chains,0,Batteries_032Required_063,1,0,0,0.00
+E8,A,L3:Chains,0,Color,61,0,0,0.00
+E8,A,L3:Chains,0,Country_032of_032Origin,5,0,0,0.00
+E8,A,L3:Chains,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,A,L3:Chains,0,Item_032Package_032Quantity,9,0,0,0.00
+E8,A,L3:Chains,0,Item_032Pitch,26,0,0,0.00
+E8,A,L3:Chains,0,Material,61,0,0,0.00
+E8,A,L3:Chains,0,Specification_032Met,26,0,0,0.00
+E8,A,L3:Chains,0,Strand_032Type,3,0,0,0.00
+E8,B,L3:Chains,0,Batteries_032Included_063,1,0,0,0.00
+E8,B,L3:Chains,0,Batteries_032Required_063,1,0,0,0.00
+E8,B,L3:Chains,0,Color,61,0,0,0.00
+E8,B,L3:Chains,0,Country_032of_032Origin,5,0,0,0.00
+E8,B,L3:Chains,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,B,L3:Chains,0,Item_032Package_032Quantity,9,0,0,0.00
+E8,B,L3:Chains,0,Item_032Pitch,26,0,0,0.00
+E8,B,L3:Chains,0,Material,61,0,0,0.00
+E8,B,L3:Chains,0,Specification_032Met,26,0,0,0.00
+E8,B,L3:Chains,0,Strand_032Type,3,0,0,0.00
+E8,C,L3:Chains,0,Batteries_032Included_063,1,0,0,0.00
+E8,C,L3:Chains,0,Batteries_032Required_063,1,0,0,0.00
+E8,C,L3:Chains,0,Color,61,0,0,0.00
+E8,C,L3:Chains,0,Country_032of_032Origin,5,0,0,0.00
+E8,C,L3:Chains,0,Is_032Discontinued_032By_032Manufacturer,1,0,0,0.00
+E8,C,L3:Chains,0,Item_032Package_032Quantity,9,0,0,0.00
+E8,C,L3:Chains,0,Item_032Pitch,26,0,0,0.00
+E8,C,L3:Chains,0,Material,61,0,0,0.00
+E8,C,L3:Chains,0,Specification_032Met,26,0,0,0.00
+E8,C,L3:Chains,0,Strand_032Type,3,0,0,0.00
+E8,A,L3:Lab Furniture,0,Best_032Sellers_032Rank,94,0,0,0.00
+E8,A,L3:Lab Furniture,0,Color,51,0,0,0.00
+E8,A,L3:Lab Furniture,0,Country_032of_032Origin,10,0,0,0.00
+E8,A,L3:Lab Furniture,0,Domestic_032Shipping,2,0,0,0.00
+E8,A,L3:Lab Furniture,0,International_032Shipping,2,0,0,0.00
+E8,A,L3:Lab Furniture,0,Is_032Discontinued_032By_032Manufacturer,2,0,0,0.00
+E8,A,L3:Lab Furniture,0,Material,60,0,0,0.00
+E8,A,L3:Lab Furniture,0,Mounting_032Type,15,0,0,0.00
+E8,A,L3:Lab Furniture,0,Number_032of_032Items,5,0,0,0.00
+E8,A,L3:Lab Furniture,0,Special_032Feature,47,0,0,0.00
+E8,B,L3:Lab Furniture,0,Best_032Sellers_032Rank,94,0,0,0.00
+E8,B,L3:Lab Furniture,0,Color,51,0,0,0.00
+E8,B,L3:Lab Furniture,0,Country_032of_032Origin,10,0,0,0.00
+E8,B,L3:Lab Furniture,0,Domestic_032Shipping,2,0,0,0.00
+E8,B,L3:Lab Furniture,0,International_032Shipping,2,0,0,0.00
+E8,B,L3:Lab Furniture,0,Is_032Discontinued_032By_032Manufacturer,2,0,0,0.00
+E8,B,L3:Lab Furniture,0,Material,60,0,0,0.00
+E8,B,L3:Lab Furniture,0,Mounting_032Type,15,0,0,0.00
+E8,B,L3:Lab Furniture,0,Number_032of_032Items,5,0,0,0.00
+E8,B,L3:Lab Furniture,0,Special_032Feature,47,0,0,0.00
+E8,C,L3:Lab Furniture,0,Best_032Sellers_032Rank,94,0,0,0.00
+E8,C,L3:Lab Furniture,0,Color,51,0,0,0.00
+E8,C,L3:Lab Furniture,0,Country_032of_032Origin,10,0,0,0.00
+E8,C,L3:Lab Furniture,0,Domestic_032Shipping,2,0,0,0.00
+E8,C,L3:Lab Furniture,0,International_032Shipping,2,0,0,0.00
+E8,C,L3:Lab Furniture,0,Is_032Discontinued_032By_032Manufacturer,2,0,0,0.00
+E8,C,L3:Lab Furniture,0,Material,60,0,0,0.00
+E8,C,L3:Lab Furniture,0,Mounting_032Type,15,0,0,0.00
+E8,C,L3:Lab Furniture,0,Number_032of_032Items,5,0,0,0.00
+E8,C,L3:Lab Furniture,0,Special_032Feature,47,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Batteries_032required,2,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Country_032of_032Origin,12,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Included_032Components,68,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Item_032Form,21,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Item_032Package_032Quantity,15,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Number_032of_032Items,45,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Operation_032Mode,4,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Shape,13,0,0,0.00
+E8,A,L3:Cleaning Tools,0,Sheet_032Count,81,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Batteries_032required,2,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Country_032of_032Origin,12,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Included_032Components,68,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Item_032Form,21,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Item_032Package_032Quantity,15,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Number_032of_032Items,45,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Operation_032Mode,4,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Shape,13,0,0,0.00
+E8,B,L3:Cleaning Tools,0,Sheet_032Count,81,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Batteries_032required,2,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Country_032of_032Origin,12,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Included_032Components,68,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Item_032Form,21,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Item_032Package_032Quantity,15,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Number_032of_032Items,45,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Operation_032Mode,4,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Shape,13,0,0,0.00
+E8,C,L3:Cleaning Tools,0,Sheet_032Count,81,0,0,0.00
+E8,A,L2:Cutting Tools,0,Batteries_032Included_063,2,0,0,0.00
+E8,A,L2:Cutting Tools,0,Batteries_032Required_063,3,0,0,0.00
+E8,A,L2:Cutting Tools,0,Country_032of_032Origin,21,0,0,0.00
+E8,A,L2:Cutting Tools,0,Domestic_032Shipping,3,0,0,0.00
+E8,A,L2:Cutting Tools,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,A,L2:Cutting Tools,0,Item_032Package_032Quantity,17,0,0,0.00
+E8,A,L2:Cutting Tools,0,Measurement_032System,17,0,0,0.00
+E8,A,L2:Cutting Tools,0,Number_032of_032Flutes,9,0,0,0.00
+E8,A,L2:Cutting Tools,0,Shank_032Type,44,0,0,0.00
+E8,A,L2:Cutting Tools,0,Tool_032Flute_032Type,15,0,0,0.00
+E8,B,L2:Cutting Tools,0,Batteries_032Included_063,2,0,0,0.00
+E8,B,L2:Cutting Tools,0,Batteries_032Required_063,3,0,0,0.00
+E8,B,L2:Cutting Tools,0,Country_032of_032Origin,21,0,0,0.00
+E8,B,L2:Cutting Tools,0,Domestic_032Shipping,3,0,0,0.00
+E8,B,L2:Cutting Tools,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,B,L2:Cutting Tools,0,Item_032Package_032Quantity,17,0,0,0.00
+E8,B,L2:Cutting Tools,0,Measurement_032System,17,0,0,0.00
+E8,B,L2:Cutting Tools,0,Number_032of_032Flutes,9,0,0,0.00
+E8,B,L2:Cutting Tools,0,Shank_032Type,44,0,0,0.00
+E8,B,L2:Cutting Tools,0,Tool_032Flute_032Type,15,0,0,0.00
+E8,C,L2:Cutting Tools,0,Batteries_032Included_063,2,0,0,0.00
+E8,C,L2:Cutting Tools,0,Batteries_032Required_063,3,0,0,0.00
+E8,C,L2:Cutting Tools,0,Country_032of_032Origin,21,0,0,0.00
+E8,C,L2:Cutting Tools,0,Domestic_032Shipping,3,0,0,0.00
+E8,C,L2:Cutting Tools,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,C,L2:Cutting Tools,0,Item_032Package_032Quantity,17,0,0,0.00
+E8,C,L2:Cutting Tools,0,Measurement_032System,17,0,0,0.00
+E8,C,L2:Cutting Tools,0,Number_032of_032Flutes,9,0,0,0.00
+E8,C,L2:Cutting Tools,0,Shank_032Type,44,0,0,0.00
+E8,C,L2:Cutting Tools,0,Tool_032Flute_032Type,15,0,0,0.00
+E8,A,L2:Raw Materials,0,Batteries_032Included_063,1,0,0,0.00
+E8,A,L2:Raw Materials,0,Batteries_032Required_063,2,0,0,0.00
+E8,A,L2:Raw Materials,0,Country_032of_032Origin,15,0,0,0.00
+E8,A,L2:Raw Materials,0,Finish,61,0,0,0.00
+E8,A,L2:Raw Materials,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,A,L2:Raw Materials,0,Item_032Form,44,0,0,0.00
+E8,A,L2:Raw Materials,0,Item_032Package_032Quantity,20,0,0,0.00
+E8,A,L2:Raw Materials,0,Item_032Thickness,81,0,0,0.00
+E8,A,L2:Raw Materials,0,Measurement_032System,17,0,0,0.00
+E8,A,L2:Raw Materials,0,Nominal_032Wall_032Thickness,61,0,0,0.00
+E8,B,L2:Raw Materials,0,Batteries_032Included_063,1,0,0,0.00
+E8,B,L2:Raw Materials,0,Batteries_032Required_063,2,0,0,0.00
+E8,B,L2:Raw Materials,0,Country_032of_032Origin,15,0,0,0.00
+E8,B,L2:Raw Materials,0,Finish,61,0,0,0.00
+E8,B,L2:Raw Materials,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,B,L2:Raw Materials,0,Item_032Form,44,0,0,0.00
+E8,B,L2:Raw Materials,0,Item_032Package_032Quantity,20,0,0,0.00
+E8,B,L2:Raw Materials,0,Item_032Thickness,81,0,0,0.00
+E8,B,L2:Raw Materials,0,Measurement_032System,17,0,0,0.00
+E8,B,L2:Raw Materials,0,Nominal_032Wall_032Thickness,61,0,0,0.00
+E8,C,L2:Raw Materials,0,Batteries_032Included_063,1,0,0,0.00
+E8,C,L2:Raw Materials,0,Batteries_032Required_063,2,0,0,0.00
+E8,C,L2:Raw Materials,0,Country_032of_032Origin,15,0,0,0.00
+E8,C,L2:Raw Materials,0,Finish,61,0,0,0.00
+E8,C,L2:Raw Materials,0,Is_032Discontinued_032By_032Manufacturer,3,0,0,0.00
+E8,C,L2:Raw Materials,0,Item_032Form,44,0,0,0.00
+E8,C,L2:Raw Materials,0,Item_032Package_032Quantity,20,0,0,0.00
+E8,C,L2:Raw Materials,0,Item_032Thickness,81,0,0,0.00
+E8,C,L2:Raw Materials,0,Measurement_032System,17,0,0,0.00
+E8,C,L2:Raw Materials,0,Nominal_032Wall_032Thickness,61,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Batteries_032Included_063,1,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Batteries_032Required_063,1,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Compatible_032Devices,69,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Country_032of_032Origin,20,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Is_032Discontinued_032By_032Manufacturer,4,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Item_032Diameter,30,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Number_032of_032Items,28,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Operating_032System,37,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Supported_032File_032Format,27,0,0,0.00
+E8,A,L2:Additive Manufacturing Products,0,Voltage,61,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Batteries_032Included_063,1,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Batteries_032Required_063,1,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Compatible_032Devices,69,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Country_032of_032Origin,20,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Is_032Discontinued_032By_032Manufacturer,4,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Item_032Diameter,30,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Number_032of_032Items,28,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Operating_032System,37,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Supported_032File_032Format,27,0,0,0.00
+E8,B,L2:Additive Manufacturing Products,0,Voltage,61,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Batteries_032Included_063,1,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Batteries_032Required_063,1,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Compatible_032Devices,69,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Country_032of_032Origin,20,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Is_032Discontinued_032By_032Manufacturer,4,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Item_032Diameter,30,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Number_032of_032Items,28,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Operating_032System,37,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Supported_032File_032Format,27,0,0,0.00
+E8,C,L2:Additive Manufacturing Products,0,Voltage,61,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Batteries_032Included_063,4,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Batteries_032Required_063,4,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Contact_032Material,53,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Contact_032Type,89,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Country_032of_032Origin,33,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Insulation_032Material,25,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Is_032Discontinued_032By_032Manufacturer,4,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Item_032Package_032Quantity,60,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Maximum_032Voltage,86,0,0,0.00
+E8,A,L2:Industrial Electrical,0,Measurement_032System,18,0,0,0.00
