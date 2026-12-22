@@ -1,0 +1,16 @@
+name = "facets_proofs"
+defaultTargets = ["FacetsCore", "Proofs"]
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+subDir = "backends/lean"
+rev = "ab0f2177190919e93e9ad19ede397c239ab229eb"
+
+# Lean code that Aeneas generates from the Rust core. Never edit by hand.
+[[lean_lib]]
+name = "FacetsCore"
+
+# Our theorems about it.
+[[lean_lib]]
+name = "Proofs"

@@ -27,11 +27,46 @@ Code and results behind the guide "Build a Fast Facet Panel for Large Catalogs".
 
 - `core/`: Rust library with the logic that needs no cluster: page and panel selection, request building, field assignment for the shared fields, and metrics.
 - `shell/`: Rust command line program that loads data into Qdrant and runs the experiments.
+- `proofs/`: Lean proofs about the core, and the Lean code that Charon and Aeneas generate from it. See the section on formal verification below.
 - `scripts/`: Python scripts (run with `uv`) that download and prepare the data, plot the results, and export the charts of the guide.
 - `results/`: CSV files of every run and the plots, one HTML file per figure.
 - `concepts.md`: what a facet is, for readers who are new to it.
 - `benchmark_design.md`: what we measure and why.
 - `code_map.md`: a walkthrough of the code.
+
+## Formal Verification
+
+<details>
+<summary>What we prove in Lean, and what we do not</summary>
+
+Part of `core/` is proven in Lean 4. The Rust code goes through [Charon](https://github.com/AeneasVerif/charon) and [Aeneas](https://github.com/AeneasVerif/aeneas), which write Lean code that does the same as the Rust code. The proofs are about that Lean code.
+
+**What is proven**
+
+- **Field names never collide** (`proofs/Proofs/Naming.lean`). Two different attribute names never give the same field name, and a field name has only letters, digits, `-` and `_`, which are the characters Qdrant accepts in an indexed key. The proof is for every possible name. It needs the length of the name times 4 to fit in a `usize`.
+- **Shared fields (design C): between 54 and 70** (`proofs/Proofs/Coloring.lean`). On the real data, two attribute names may not share a field if they are in the list of one category path. We call this the conflict graph: 407 names, with a line between two names that conflict.
+  - *At least 54 fields.* The longest path list has 54 names. They all conflict with each other (a clique), so every valid assignment needs 54 fields or more.
+  - *The code gives 70.* The coloring code (`core/src/coloring.rs`, the DSATUR rule) runs on that graph. Lean checks that its assignment is valid, with no two names of one path in the same field, and that it uses exactly 70 fields.
+
+**What is not proven**
+
+- **70 is not shown to be the minimum.** The fewest fields possible is somewhere from 54 to 70.
+- **The graph itself.** The code that builds the graph from the products uses hash maps, and Aeneas cannot read them. It is covered by unit tests, not by a proof. `facets_bench lean-graph` writes the graph to `proofs/Proofs/RealGraph.lean`, and the proofs start from that file. Run it again if the data or the list size changes.
+- **Other graphs.** Lean checks that the coloring is valid on this graph, not on every graph.
+- **The compiler.** The run on 407 names is too big for the Lean kernel, so the "70" uses `native_decide`, which trusts the Lean compiler (axiom `Lean.ofReduceBool`). The "at least 54" proof uses only the standard axioms.
+- **Everything outside the proven functions**, and the shell (network, clock, files).
+
+**Run the proofs**
+
+You need Charon (with `charon-driver` on the `PATH`), Aeneas, and Lean through [elan](https://github.com/leanprover/elan). Charon needs the Rust nightly toolchain that its version asks for. The first build downloads Mathlib and may need several GB of memory and disk space.
+
+```bash
+./scripts/verify.sh
+```
+
+The script runs Charon on `core/`, runs Aeneas to write `proofs/FacetsCore/`, and then `lake build` checks every proof in `proofs/`. It prints `all proofs check` when they pass. Do not edit the files in `proofs/FacetsCore/` by hand, because the script writes them again.
+
+</details>
 
 ## Run It
 

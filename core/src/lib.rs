@@ -1,3 +1,4 @@
+pub mod coloring;
 pub mod compare;
 pub mod filters;
 pub mod index_cost;

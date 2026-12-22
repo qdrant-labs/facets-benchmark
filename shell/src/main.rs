@@ -15,7 +15,7 @@ use facets_core::types::Product;
 use qdrant::{Qdrant, Result};
 use std::env;
 
-const USAGE: &str = "usage: facets_bench <plan|load|index|e1|e2|e3|e4|e5plan|e5load|e5|e6|e7|e8|drop> [--data FILE] [--recreate] [--repeats N] [--out FILE] [--accuracy FILE] [--seconds N] [--e4-out FILE] [--e7-out FILE] [--steps FILE] [--latency FILE] [--dir FOLDER] [--queries N] [--e5-out FILE] [--e5-summary FILE] [--design a|b|c (E7), b|c (E5)]
+const USAGE: &str = "usage: facets_bench <plan|lean-graph|load|index|e1|e2|e3|e4|e5plan|e5load|e5|e6|e7|e8|drop> [--data FILE] [--graph-out FILE] [--recreate] [--repeats N] [--out FILE] [--accuracy FILE] [--seconds N] [--e4-out FILE] [--e7-out FILE] [--steps FILE] [--latency FILE] [--dir FOLDER] [--queries N] [--e5-out FILE] [--e5-summary FILE] [--design a|b|c (E7), b|c (E5)]
 drop: lists the collections. `drop NAME... --yes` or `drop --all --yes` deletes them.
 environment: QDRANT_URL (default http://localhost:6333), QDRANT_API_KEY, QDRANT_NODE_URL (E7 only)";
 
@@ -54,6 +54,11 @@ async fn run() -> Result<()> {
             print_page_indexes(&products, &assignment);
             e6::print_shared_field_overwrites(&products, &assignment)?;
             check_fields(&all_scenarios(&products), &assignment)
+        }
+        "lean-graph" => {
+            let out = flag_value(&args, "--graph-out")
+                .unwrap_or("proofs/Proofs/RealGraph.lean".to_string());
+            write_lean_graph(&products, &out)
         }
         "load" => {
             let recreate = args.contains(&"--recreate".to_string());
@@ -246,6 +251,15 @@ async fn run_experiment(
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     let position = args.iter().position(|arg| arg == flag)?;
     args.get(position + 1).cloned()
+}
+
+/// Writes the conflict graph of design C as Lean data, for the proofs in `proofs/Proofs`.
+/// Each name is a number. `adjacent[a]` lists the names that must not share a field with `a`.
+fn write_lean_graph(products: &[Product], out: &str) -> Result<()> {
+    let graph = facets_core::shared_fields::conflict_graph(products);
+    std::fs::write(out, facets_core::shared_fields::lean_graph_text(&graph))?;
+    println!("wrote {out}");
+    Ok(())
 }
 
 /// How many fields design C needs, and the least any assignment could use.
